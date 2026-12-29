@@ -1,16 +1,14 @@
+use std::io::Read;
 use std::net::IpAddr;
-use std::process::Command;
+use std::sync::Arc;
+use std::time::Duration;
 
 use crate::crypto::b64_encode;
 
-#[cfg(target_os = "windows")]
-use std::os::windows::process::CommandExt;
-
-#[cfg(target_os = "windows")]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
 const MAX_FAVICON_BYTES: usize = 128 * 1024; // 128 KiB
 const MAX_HTML_BYTES: usize = 128 * 1024;
+const MAX_REDIRECTS: usize = 3;
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
 // Common developer provider names -> canonical domain when no explicit URL is saved.
 const PROVIDER_DOMAINS: &[(&str, &str)] = &[
@@ -247,40 +245,51 @@ fn root_domain(host: &str) -> Option<String> {
 }
 
 fn https_get_bytes(url: &str, max_bytes: usize) -> Option<Vec<u8>> {
-    // Use Windows system curl.exe (Schannel TLS) with explicit argv — zero shell injection and zero new crates.
-    let mut cmd = Command::new(if cfg!(target_os = "windows") {
-        r"C:\Windows\System32\curl.exe"
-    } else {
-        "curl"
-    });
-    cmd.args([
-        "--silent",
-        "--fail",
-        "--location",
-        "--max-redirs",
-        "3",
-        "--proto",
-        "=https",
-        "--proto-redir",
-        "=https",
-        "--max-time",
-        "5",
-        "--max-filesize",
-        &max_bytes.to_string(),
-        "--user-agent",
-        "Credora/0.1",
-        "--output",
-        "-",
-        url,
-    ]);
-    #[cfg(target_os = "windows")]
-    cmd.creation_flags(CREATE_NO_WINDOW);
+    let tls_connector = Arc::new(ureq::native_tls::TlsConnector::new().ok()?);
+    let agent = ureq::AgentBuilder::new()
+        .tls_connector(tls_connector)
+        .timeout(REQUEST_TIMEOUT)
+        .redirects(0)
+        .build();
 
-    let output = cmd.output().ok()?;
-    if !output.status.success() || output.stdout.is_empty() || output.stdout.len() > max_bytes {
-        return None;
+    let mut current = url.to_string();
+    for _ in 0..=MAX_REDIRECTS {
+        if !current.starts_with("https://") {
+            return None;
+        }
+        let host = extract_host_from_url(&current)?;
+        if !validate_public_https_host(&host) {
+            return None;
+        }
+
+        let resp = agent
+            .get(&current)
+            .set("User-Agent", "Credora/0.1")
+            .call()
+            .ok()?;
+
+        let status = resp.status();
+        if (300..400).contains(&status) {
+            let loc = resp.header("Location")?;
+            current = resolve_icon_url(&host, loc)?;
+            continue;
+        }
+        if status != 200 {
+            return None;
+        }
+
+        let mut buf = Vec::with_capacity(max_bytes.min(16 * 1024));
+        resp.into_reader()
+            .take(max_bytes as u64 + 1)
+            .read_to_end(&mut buf)
+            .ok()?;
+        if buf.is_empty() || buf.len() > max_bytes {
+            return None;
+        }
+        return Some(buf);
     }
-    Some(output.stdout)
+
+    None
 }
 
 fn try_fetch_for_host(host: &str) -> Option<String> {
@@ -346,6 +355,11 @@ mod tests {
         assert!(!validate_public_https_host("169.254.169.254"));
         assert!(!validate_public_https_host("internal.local"));
         assert!(validate_public_https_host("neon.tech"));
+    }
+
+    #[test]
+    fn builds_native_tls_connector() {
+        assert!(ureq::native_tls::TlsConnector::new().is_ok());
     }
 
     #[test]

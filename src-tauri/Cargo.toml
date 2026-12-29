@@ -30,6 +30,7 @@ chrono = { version = "0.4", features = ["serde"] }
 arboard = "3"
 csv = "1"
 thiserror = "2"
+ureq = { version = "2.12", default-features = false, features = ["native-tls"] }
 
 [profile.release]
 panic = "abort"
