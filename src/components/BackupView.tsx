@@ -142,23 +142,13 @@ export function BackupView({
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 p-6">
-      <div>
         <h2 className="text-xl font-semibold">Backup, Restore & Import/Export</h2>
-        <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
-          Backups use the versioned encrypted `.credora` format (Argon2id + XChaCha20-Poly1305 + SHA-256 container integrity check). No automatic plaintext backups are ever created.
-        </p>
-      </div>
 
       {/* Create Encrypted Backup */}
       <form onSubmit={handleCreateBackup} className="card p-5 space-y-4">
         <div className="flex items-center gap-2.5">
           <Archive className="h-5 w-5" style={{ color: "var(--accent)" }} />
-          <div>
-            <h3 className="text-sm font-semibold">Create Encrypted Backup (.credora)</h3>
-            <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-              Includes all encrypted records, categories, projects, tags, templates, providers, and attachments.
-            </p>
-          </div>
+          <h3 className="text-sm font-semibold">Create Encrypted Backup (.credora)</h3>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <input
@@ -187,12 +177,7 @@ export function BackupView({
       <div className="card p-5 space-y-4">
         <div className="flex items-center gap-2.5">
           <FileCheck2 className="h-5 w-5" style={{ color: "var(--success)" }} />
-          <div>
-            <h3 className="text-sm font-semibold">Verify Backup Integrity</h3>
-            <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-              Validates file format, checksum, and (if password provided) full AEAD decryption without modifying your live vault.
-            </p>
-          </div>
+          <h3 className="text-sm font-semibold">Verify Backup Integrity</h3>
         </div>
         <div className="flex gap-2">
           <input className="input-base flex-1" readOnly value={verifyPath} placeholder="Choose .credora file..." />
@@ -247,12 +232,7 @@ export function BackupView({
       <div className="card p-5 space-y-4">
         <div className="flex items-center gap-2.5">
           <ArchiveRestore className="h-5 w-5" style={{ color: "var(--warning)" }} />
-          <div>
-            <h3 className="text-sm font-semibold">Restore from Backup</h3>
-            <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-              Replaces current vault contents with the decrypted contents of a verified `.credora` backup.
-            </p>
-          </div>
+          <h3 className="text-sm font-semibold">Restore from Backup</h3>
         </div>
         <div className="flex gap-2">
           <input className="input-base flex-1" readOnly value={restorePath} placeholder="Choose .credora file..." />
@@ -290,12 +270,7 @@ export function BackupView({
       <div className="card p-5 space-y-4">
         <div className="flex items-center gap-2.5">
           <Upload className="h-5 w-5" style={{ color: "var(--accent)" }} />
-          <div>
-            <h3 className="text-sm font-semibold">Import Credentials (JSON / CSV)</h3>
-            <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-              Imported records are encrypted immediately inside your local vault. Delete plaintext source files afterward.
-            </p>
-          </div>
+          <h3 className="text-sm font-semibold">Import Credentials (JSON / CSV)</h3>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn btn-secondary" onClick={() => handleImport("json")} disabled={busy}>

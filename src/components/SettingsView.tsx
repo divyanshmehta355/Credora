@@ -214,7 +214,7 @@ export function SettingsView({
           </div>
         </div>
         <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-          Clipboard clearing is best-effort: Credora compares a SHA-256 hash before clearing so unrelated clipboard contents are preserved, but OS clipboard history or third-party managers may retain copied values.
+          Clipboard clearing is best-effort; OS clipboard history or other apps may retain copied values.
         </p>
         <div className="flex justify-end">
           <button className="btn btn-primary" onClick={saveSettings}>
@@ -223,15 +223,9 @@ export function SettingsView({
         </div>
       </div>
 
-      {/* Windows Hello honesty note */}
-      <div className="card flex items-start gap-3 p-5">
-        <Fingerprint className="mt-0.5 h-5 w-5 shrink-0" style={{ color: "var(--text-muted)" }} />
-        <div>
-          <h3 className="text-sm font-semibold">Windows Hello Unlock</h3>
-          <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
-            Not enabled in this build. Safe biometric unlock requires binding the Vault Encryption Key to the OS keystore (Windows KeyCredentialManager / DPAPI) rather than bypassing password verification in UI code. Your vault uses Argon2id + XChaCha20-Poly1305 exclusively.
-          </p>
-        </div>
+      <div className="card flex items-center gap-2.5 px-5 py-3 text-xs" style={{ color: "var(--text-muted)" }}>
+        <Fingerprint className="h-4 w-4 shrink-0" />
+        <span>Windows Hello: unavailable in this build (requires OS keystore integration).</span>
       </div>
 
       {/* Master Password */}
@@ -240,9 +234,6 @@ export function SettingsView({
           <KeyRound className="h-5 w-5" style={{ color: "var(--accent)" }} />
           <h3 className="text-sm font-semibold">Change Master Password</h3>
         </div>
-        <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-          Re-wraps the existing 256-bit Vault Encryption Key with a fresh Argon2id salt and XChaCha20-Poly1305 nonce. {status.kdfSummary}
-        </p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <input
             type="password"
@@ -275,9 +266,6 @@ export function SettingsView({
       {/* Regenerate Recovery Key */}
       <form onSubmit={handleRotateRecoveryKey} className="card p-5 space-y-3">
         <h3 className="text-sm font-semibold">Regenerate Offline Recovery Key</h3>
-        <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-          Invalidates your previous recovery key and creates a new 256-bit offline recovery key.
-        </p>
         <div className="flex gap-2">
           <input
             type="password"

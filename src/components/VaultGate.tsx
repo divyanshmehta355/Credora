@@ -530,7 +530,7 @@ export function VaultGate({ status, onUnlocked, onNotify }: VaultGateProps) {
           className="mt-6 border-t pt-3 text-center text-[11px]"
           style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}
         >
-          Argon2id + XChaCha20-Poly1305 · Stored locally only · No account required
+          Local-only · No account required
         </div>
       </div>
     </div>

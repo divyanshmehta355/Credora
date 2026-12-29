@@ -755,12 +755,7 @@ export function App() {
             <div className="h-full overflow-y-auto p-6">
               <div className="mx-auto max-w-5xl space-y-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h1 className="text-2xl font-bold tracking-tight">Vault Dashboard</h1>
-                    <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-                      Everything is encrypted locally on this machine using Argon2id + XChaCha20-Poly1305.
-                    </p>
-                  </div>
+                  <h1 className="text-2xl font-bold tracking-tight">Vault Dashboard</h1>
                   <div className="flex gap-2">
                     <button
                       className="btn btn-secondary"

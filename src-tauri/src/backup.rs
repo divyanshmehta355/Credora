@@ -11,7 +11,7 @@ use crate::crypto::{
 use crate::error::{CredoraError, Result};
 use crate::models::{
     BackupSnapshot, BackupVerifyResult, CustomField, PlaintextExportRecord, RecordType,
-    SecretField, UpsertRecordInput, UpsertSecretFieldInput,
+    UpsertRecordInput, UpsertSecretFieldInput,
 };
 
 pub const BACKUP_MAGIC: &str = "CREDORA_BACKUP";
@@ -495,13 +495,10 @@ pub fn parse_csv_import(raw: &str) -> Result<Vec<UpsertRecordInput>> {
     Ok(out)
 }
 
-#[allow(dead_code)]
-fn _keep_secret_field_type(_: &SecretField) {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::{BackupRecordEntry, RecordPayload};
+    use crate::models::{BackupRecordEntry, RecordPayload, SecretField};
 
     #[test]
     fn backup_roundtrip_verify_and_tamper_detection() {
