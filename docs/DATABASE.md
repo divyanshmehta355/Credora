@@ -35,6 +35,12 @@ PRAGMA secure_delete = ON;
 | `attachment_metadata` | Encrypted file attachments linked to records | `encrypted_blob` (BLOB: encrypted JSON with filename, MIME type, base64 data) |
 | `audit_events` | Local security event log (never stores secret values) | — |
 
+## Schema (Version 2)
+
+| Table | Purpose | Encrypted Columns |
+| --- | --- | --- |
+| `favicon_cache` | Cached service favicons keyed by salted SHA-256 `domain_hash` | `encrypted_data` (BLOB: XChaCha20-Poly1305 encrypted `data:<mime>;base64,...` URI) |
+
 ## Associated Data Binding
 
 Every encrypted blob binds its domain and identity via XChaCha20-Poly1305 AAD:

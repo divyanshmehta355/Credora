@@ -32,6 +32,7 @@ interface RecordFormModalProps {
   projects: Project[];
   providers: string[];
   templates: CustomTemplate[];
+  fetchFavicons: boolean;
   onClose: () => void;
   onSave: (input: UpsertRecordInput) => Promise<void>;
 }
@@ -43,6 +44,7 @@ export function RecordFormModal({
   projects,
   providers,
   templates,
+  fetchFavicons,
   onClose,
   onSave,
 }: RecordFormModalProps) {
@@ -306,6 +308,8 @@ export function RecordFormModal({
                   name={name}
                   fallbackColor={RECORD_TYPE_MAP[recordType].color}
                   size="md"
+                  autoFetch={fetchFavicons}
+                  debounceMs={500}
                 />
                 <input
                   className="input-base flex-1"

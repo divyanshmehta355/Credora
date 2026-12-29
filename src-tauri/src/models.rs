@@ -265,6 +265,12 @@ pub struct VaultSettings {
     pub auto_lock_minutes: u32,
     pub clipboard_clear_seconds: u32,
     pub reveal_timeout_seconds: u32,
+    #[serde(default = "default_true")]
+    pub fetch_favicons: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for VaultSettings {
@@ -273,6 +279,7 @@ impl Default for VaultSettings {
             auto_lock_minutes: 15,
             clipboard_clear_seconds: 30,
             reveal_timeout_seconds: 15,
+            fetch_favicons: true,
         }
     }
 }

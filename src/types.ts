@@ -11,9 +11,10 @@ export type RecordType =
   | "custom";
 
 export interface VaultSettings {
-  auto_lock_minutes: number;
-  clipboard_clear_seconds: number;
-  reveal_timeout_seconds: number;
+  autoLockMinutes: number;
+  clipboardClearSeconds: number;
+  revealTimeoutSeconds: number;
+  fetchFavicons: boolean;
 }
 
 export interface VaultStatus {

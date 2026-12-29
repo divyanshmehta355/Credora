@@ -1,4 +1,37 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { api } from "../api";
+
+// In-memory cache & inflight deduplication so lists sharing a provider only fetch once per session.
+const faviconMemCache = new Map<string, string | null>();
+const faviconInflight = new Map<string, Promise<string | null>>();
+
+function getFaviconCacheKey(provider?: string, url?: string, name?: string): string {
+  return `${(provider ?? "").trim().toLowerCase()}|${(url ?? "").trim().toLowerCase()}|${(name ?? "").trim().toLowerCase()}`;
+}
+
+function loadDynamicFavicon(provider: string, url: string, name: string): Promise<string | null> {
+  const key = getFaviconCacheKey(provider, url, name);
+  if (faviconMemCache.has(key)) {
+    return Promise.resolve(faviconMemCache.get(key) ?? null);
+  }
+  const existing = faviconInflight.get(key);
+  if (existing) return existing;
+
+  const p = api
+    .fetchFavicon(provider, url, name)
+    .then((res) => {
+      faviconMemCache.set(key, res);
+      faviconInflight.delete(key);
+      return res;
+    })
+    .catch(() => {
+      faviconMemCache.set(key, null);
+      faviconInflight.delete(key);
+      return null;
+    });
+  faviconInflight.set(key, p);
+  return p;
+}
 
 interface BrandEntry {
   key: string;
@@ -279,17 +312,71 @@ export function ServiceLogo({
   name,
   fallbackColor = "#6366f1",
   size = "md",
+  autoFetch = true,
+  debounceMs = 0,
 }: {
   provider?: string;
   url?: string;
   name?: string;
   fallbackColor?: string;
   size?: "sm" | "md" | "lg";
+  autoFetch?: boolean;
+  debounceMs?: number;
 }) {
+  const p = provider ?? "";
+  const u = url ?? "";
+  const n = name ?? "";
+  const cacheKey = getFaviconCacheKey(p, u, n);
+  const [fetchedUri, setFetchedUri] = useState<string | null>(() =>
+    autoFetch ? (faviconMemCache.get(cacheKey) ?? null) : null,
+  );
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+    if (!autoFetch || (!p.trim() && !u.trim() && !n.trim())) {
+      setFetchedUri(null);
+      return;
+    }
+    if (faviconMemCache.has(cacheKey)) {
+      setFetchedUri(faviconMemCache.get(cacheKey) ?? null);
+      return;
+    }
+    let cancelled = false;
+    const run = () => {
+      void loadDynamicFavicon(p, u, n).then((res) => {
+        if (!cancelled) setFetchedUri(res);
+      });
+    };
+    const timer = debounceMs > 0 ? window.setTimeout(run, debounceMs) : 0;
+    if (debounceMs <= 0) run();
+    return () => {
+      cancelled = true;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [autoFetch, cacheKey, debounceMs, n, p, u]);
+
   const key = resolveServiceLogoKey(provider, url, name);
   const brand = key ? BRANDS.find((b) => b.key === key) : undefined;
   const dim =
     size === "sm" ? "h-6 w-6 rounded-md text-[10px]" : size === "lg" ? "h-11 w-11 rounded-xl text-sm" : "h-8 w-8 rounded-lg text-[11px]";
+
+  if (fetchedUri && !imgFailed) {
+    return (
+      <div
+        className={`flex shrink-0 items-center justify-center overflow-hidden border border-white/10 ${dim}`}
+        style={{ background: brand?.bg ?? "var(--bg-surface-2)" }}
+        title={p || u || n}
+      >
+        <img
+          src={fetchedUri}
+          alt=""
+          className="h-3/4 w-3/4 object-contain"
+          onError={() => setImgFailed(true)}
+        />
+      </div>
+    );
+  }
 
   if (brand) {
     return (

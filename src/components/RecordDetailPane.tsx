@@ -32,6 +32,7 @@ interface RecordDetailPaneProps {
   projects: Project[];
   revealTimeoutSeconds: number;
   clipboardClearSeconds: number;
+  fetchFavicons: boolean;
   onEdit: () => void;
   onDeleted: () => void;
   onToggleFavorite: (next: boolean) => void;
@@ -46,6 +47,7 @@ export function RecordDetailPane({
   projects,
   revealTimeoutSeconds,
   clipboardClearSeconds,
+  fetchFavicons,
   onEdit,
   onDeleted,
   onToggleFavorite,
@@ -169,6 +171,7 @@ export function RecordDetailPane({
             name={record.name}
             fallbackColor={typeMeta.color}
             size="lg"
+            autoFetch={fetchFavicons}
           />
           <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">

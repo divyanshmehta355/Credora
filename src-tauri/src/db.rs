@@ -9,7 +9,7 @@ use crate::models::{
     AuditEvent, Category, CustomProvider, CustomTemplate, Project, VaultSettings,
 };
 
-pub const CURRENT_SCHEMA_VERSION: i64 = 1;
+pub const CURRENT_SCHEMA_VERSION: i64 = 2;
 
 pub struct StoredVaultMeta {
     pub vault_id: String,
@@ -203,6 +203,24 @@ fn run_migrations(conn: &Connection) -> Result<()> {
             );
 
             CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_events(created_at DESC);",
+        )?;
+        tx.execute(
+            "INSERT INTO schema_migrations (version, applied_at) VALUES (1, ?1)",
+            params![Utc::now().to_rfc3339()],
+        )?;
+        tx.commit()?;
+    }
+
+    if current < 2 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS favicon_cache (
+                domain_hash TEXT PRIMARY KEY,
+                envelope_version INTEGER NOT NULL,
+                nonce BLOB NOT NULL,
+                encrypted_data BLOB NOT NULL,
+                updated_at TEXT NOT NULL
+            );",
         )?;
         tx.execute(
             "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
@@ -772,6 +790,44 @@ pub fn get_attachment_row(conn: &Connection, id: &str) -> Result<StoredAttachmen
 
 pub fn delete_attachment_row(conn: &Connection, id: &str) -> Result<()> {
     conn.execute("DELETE FROM attachment_metadata WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+pub fn get_favicon_cache(conn: &Connection, domain_hash: &str) -> Result<Option<EncryptedEnvelope>> {
+    let row = conn
+        .query_row(
+            "SELECT envelope_version, nonce, encrypted_data FROM favicon_cache WHERE domain_hash = ?1",
+            params![domain_hash],
+            |r| Ok((r.get::<_, u32>(0)?, r.get::<_, Vec<u8>>(1)?, r.get::<_, Vec<u8>>(2)?)),
+        )
+        .optional()?;
+    let Some((version, nonce_vec, ciphertext)) = row else {
+        return Ok(None);
+    };
+    Ok(Some(EncryptedEnvelope {
+        version,
+        nonce: nonce_from_slice(&nonce_vec)?,
+        ciphertext,
+    }))
+}
+
+pub fn put_favicon_cache(
+    conn: &Connection,
+    domain_hash: &str,
+    envelope: &EncryptedEnvelope,
+) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO favicon_cache (
+            domain_hash, envelope_version, nonce, encrypted_data, updated_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            domain_hash,
+            envelope.version,
+            envelope.nonce.as_slice(),
+            envelope.ciphertext,
+            Utc::now().to_rfc3339(),
+        ],
+    )?;
     Ok(())
 }
 

@@ -15,8 +15,8 @@ use crate::backup::{
 use crate::clipboard::ClipboardManager;
 use crate::crypto::{
     aad_for, b64_decode, b64_encode, decrypt, derive_key, encrypt, generate_recovery_key,
-    generate_vault_key, normalize_recovery_key, unwrap_vault_key, wrap_vault_key, KdfParams,
-    VaultKey,
+    generate_vault_key, normalize_recovery_key, sha256_hex, unwrap_vault_key, wrap_vault_key,
+    KdfParams, VaultKey,
 };
 use crate::db::{self, StoredAttachmentRow, StoredRecordRow, StoredVaultMeta};
 use crate::error::{CredoraError, Result};
@@ -381,10 +381,40 @@ impl VaultEngine {
             auto_lock_minutes: settings.auto_lock_minutes.min(240),
             clipboard_clear_seconds: settings.clipboard_clear_seconds.min(300),
             reveal_timeout_seconds: settings.reveal_timeout_seconds.clamp(5, 120),
+            fetch_favicons: settings.fetch_favicons,
         };
         db::update_settings(&self.conn, &clamped)?;
         self.touch();
         Ok(clamped)
+    }
+
+    pub fn favicon_enabled(&self) -> bool {
+        self.unlocked.is_some()
+            && db::load_vault_meta(&self.conn)
+                .ok()
+                .flatten()
+                .map(|m| m.settings.fetch_favicons)
+                .unwrap_or(true)
+    }
+
+    pub fn lookup_cached_favicon(&self, domain: &str) -> Result<Option<String>> {
+        let state = self.require_unlocked()?;
+        let hash = sha256_hex(format!("{}:{domain}", state.vault_id).as_bytes());
+        let Some(env) = db::get_favicon_cache(&self.conn, &hash)? else {
+            return Ok(None);
+        };
+        let aad = aad_for("favicon", &state.vault_id, Some(&hash));
+        let plain = decrypt(&state.vek, &env, &aad)?;
+        Ok(Some(String::from_utf8_lossy(&plain).to_string()))
+    }
+
+    pub fn store_cached_favicon(&self, domain: &str, data_uri: &str) -> Result<()> {
+        let state = self.require_unlocked()?;
+        let hash = sha256_hex(format!("{}:{domain}", state.vault_id).as_bytes());
+        let aad = aad_for("favicon", &state.vault_id, Some(&hash));
+        let env = encrypt(&state.vek, data_uri.as_bytes(), &aad)?;
+        db::put_favicon_cache(&self.conn, &hash, &env)?;
+        Ok(())
     }
 
     fn require_unlocked(&self) -> Result<&UnlockedState> {

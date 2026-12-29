@@ -396,3 +396,44 @@ pub fn export_selected_plaintext(
         confirmed_plaintext,
     )
 }
+
+#[tauri::command]
+pub async fn fetch_favicon(
+    state: State<'_, AppState>,
+    provider: String,
+    url: String,
+    name: String,
+) -> Result<Option<String>> {
+    let Some(domain) = crate::favicon::resolve_target_domain(&provider, &url, &name) else {
+        return Ok(None);
+    };
+
+    // Fast path: return encrypted cached favicon without touching the network.
+    {
+        let engine = lock_engine(&state)?;
+        if !engine.favicon_enabled() {
+            return Ok(None);
+        }
+        if let Ok(Some(cached)) = engine.lookup_cached_favicon(&domain) {
+            return Ok(Some(cached));
+        }
+    }
+
+    // Fetch off the engine mutex & UI thread so saving/scrolling never blocks.
+    let domain_for_fetch = domain.clone();
+    let fetched = tauri::async_runtime::spawn_blocking(move || {
+        crate::favicon::fetch_favicon_data_uri(&domain_for_fetch)
+    })
+    .await
+    .map_err(|e| CredoraError::Io(e.to_string()))?;
+
+    if let Some(ref data_uri) = fetched {
+        if let Ok(engine) = lock_engine(&state) {
+            if engine.favicon_enabled() {
+                let _ = engine.store_cached_favicon(&domain, data_uri);
+            }
+        }
+    }
+
+    Ok(fetched)
+}

@@ -163,9 +163,9 @@ export function SettingsView({
             </label>
             <select
               className="input-base"
-              value={settings.auto_lock_minutes}
+              value={settings.autoLockMinutes}
               onChange={(e) =>
-                setSettings((s) => ({ ...s, auto_lock_minutes: Number(e.target.value) }))
+                setSettings((s) => ({ ...s, autoLockMinutes: Number(e.target.value) }))
               }
             >
               <option value={1}>1 minute</option>
@@ -182,9 +182,9 @@ export function SettingsView({
             </label>
             <select
               className="input-base"
-              value={settings.clipboard_clear_seconds}
+              value={settings.clipboardClearSeconds}
               onChange={(e) =>
-                setSettings((s) => ({ ...s, clipboard_clear_seconds: Number(e.target.value) }))
+                setSettings((s) => ({ ...s, clipboardClearSeconds: Number(e.target.value) }))
               }
             >
               <option value={10}>10 seconds</option>
@@ -201,9 +201,9 @@ export function SettingsView({
             </label>
             <select
               className="input-base"
-              value={settings.reveal_timeout_seconds}
+              value={settings.revealTimeoutSeconds}
               onChange={(e) =>
-                setSettings((s) => ({ ...s, reveal_timeout_seconds: Number(e.target.value) }))
+                setSettings((s) => ({ ...s, revealTimeoutSeconds: Number(e.target.value) }))
               }
             >
               <option value={10}>10 seconds</option>
@@ -213,6 +213,17 @@ export function SettingsView({
             </select>
           </div>
         </div>
+        <label className="flex cursor-pointer items-center gap-2 text-xs">
+          <input
+            type="checkbox"
+            className="h-4 w-4 accent-indigo-500"
+            checked={settings.fetchFavicons}
+            onChange={(e) => setSettings((s) => ({ ...s, fetchFavicons: e.target.checked }))}
+          />
+          <span style={{ color: "var(--text-secondary)" }}>
+            Auto-fetch service favicons (direct HTTPS to the saved domain, cached encrypted locally)
+          </span>
+        </label>
         <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
           Clipboard clearing is best-effort; OS clipboard history or other apps may retain copied values.
         </p>

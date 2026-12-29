@@ -109,6 +109,9 @@ export const api = {
     recordIds: string[],
     confirmedPlaintext: boolean,
   ) => invoke<number>("export_selected_plaintext", { destPath, format, recordIds, confirmedPlaintext }),
+
+  fetchFavicon: (provider: string, url: string, name: string) =>
+    invoke<string | null>("fetch_favicon", { provider, url, name }),
 };
 
 export async function pickOpenFile(filters: { name: string; extensions: string[] }[]): Promise<string | null> {

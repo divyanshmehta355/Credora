@@ -48,6 +48,7 @@ Credora opens SQLite with:
 - **Windows Hello:** Not enabled in this build because safe biometric unlock requires OS-keystore-backed VEK binding (`KeyCredentialManager` / DPAPI).
 - **Backup passwords:** `.credora` backups are encrypted with the password provided at backup creation; losing that password makes the backup unrecoverable.
 - **Plaintext exports:** Selected-record JSON/CSV exports require explicit user confirmation and write unencrypted data to disk.
+- **Dynamic favicon fetching:** When enabled in Settings (default on), Credora makes direct HTTPS requests (via Windows `curl.exe` SChannel TLS, 5s timeout, max 128 KiB, no third-party favicon proxy) to the saved domain to fetch raster favicons (`PNG`/`ICO`/`JPEG`/`GIF`/`WEBP` magic-byte verified; SVG/HTML rejected; IP/private/local hosts blocked). Cached icons are encrypted in SQLite under a vault-salted SHA-256 domain hash. Disable this toggle in Settings for strictly offline operation.
 
 ## Reporting a Vulnerability
 

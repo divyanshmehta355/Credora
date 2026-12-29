@@ -4,6 +4,7 @@ mod commands;
 mod crypto;
 mod db;
 mod error;
+mod favicon;
 mod models;
 mod vault;
 
@@ -145,6 +146,7 @@ pub fn run() {
             commands::restore_backup,
             commands::import_records,
             commands::export_selected_plaintext,
+            commands::fetch_favicon,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Credora application");

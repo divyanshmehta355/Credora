@@ -851,6 +851,7 @@ export function App() {
                                   name={rec.name}
                                   fallbackColor={meta.color}
                                   size="md"
+                                  autoFetch={status.settings.fetchFavicons}
                                 />
                                 <div className="min-w-0">
                                   <div className="truncate text-sm font-medium">{rec.name}</div>
@@ -1035,6 +1036,7 @@ export function App() {
                             name={rec.name}
                             fallbackColor={meta.color}
                             size="md"
+                            autoFetch={status.settings.fetchFavicons}
                           />
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-2">
@@ -1068,8 +1070,9 @@ export function App() {
                     record={selectedDetail}
                     categories={categories}
                     projects={projects}
-                    revealTimeoutSeconds={status.settings.reveal_timeout_seconds}
-                    clipboardClearSeconds={status.settings.clipboard_clear_seconds}
+                    revealTimeoutSeconds={status.settings.revealTimeoutSeconds}
+                    clipboardClearSeconds={status.settings.clipboardClearSeconds}
+                    fetchFavicons={status.settings.fetchFavicons}
                     onEdit={() => {
                       setEditingRecord(selectedDetail);
                       setFormOpen(true);
@@ -1133,6 +1136,7 @@ export function App() {
         projects={projects}
         providers={providers}
         templates={customTemplates}
+        fetchFavicons={status.settings.fetchFavicons}
         onClose={() => setFormOpen(false)}
         onSave={async (input) => {
           const saved = await api.upsertRecord(input);
