@@ -176,12 +176,14 @@ export function RecordDetailPane({
           <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className="rounded-md px-2 py-0.5 text-[11px] font-medium"
+              className="inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-medium"
               style={{
-                background: `${typeMeta.color}22`,
-                color: typeMeta.color,
+                borderColor: "var(--border)",
+                background: "var(--bg-surface-2)",
+                color: "var(--text-secondary)",
               }}
             >
+              <span className="h-1.5 w-1.5 rounded-full" style={{ background: typeMeta.color }} />
               {typeMeta.label}
             </span>
             {record.environment && (

@@ -218,7 +218,7 @@ export function RecordFormModal({
       aria-modal="true"
       aria-labelledby="record-form-title"
     >
-      <div className="card flex max-h-[90vh] w-full max-w-2xl flex-col shadow-2xl">
+      <div className="card flex max-h-[90vh] w-full max-w-2xl flex-col shadow-xl">
         <div
           className="flex items-center justify-between border-b px-6 py-4"
           style={{ borderColor: "var(--border)" }}
@@ -434,7 +434,7 @@ export function RecordFormModal({
               type="checkbox"
               checked={isFavorite}
               onChange={(e) => setIsFavorite(e.target.checked)}
-              className="h-4 w-4 accent-amber-500"
+              className="h-4 w-4 accent-neutral-400"
             />
             <Star className="h-3.5 w-3.5 text-amber-400" />
             <span>Mark as favorite</span>

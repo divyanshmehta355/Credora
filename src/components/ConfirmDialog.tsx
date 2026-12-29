@@ -29,7 +29,7 @@ export function ConfirmDialog({
       aria-modal="true"
       aria-labelledby="confirm-title"
     >
-      <div className="card w-full max-w-md p-5 shadow-2xl">
+      <div className="card w-full max-w-md p-5 shadow-xl">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div

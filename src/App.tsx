@@ -15,7 +15,6 @@ import {
   Plus,
   Search,
   Settings,
-  ShieldCheck,
   Star,
   Sun,
   Trash2,
@@ -48,6 +47,7 @@ import { ServiceLogo } from "./components/ServiceLogo";
 import { BackupView } from "./components/BackupView";
 import { SettingsView } from "./components/SettingsView";
 import { ConfirmDialog } from "./components/ConfirmDialog";
+import { CredoraLogo } from "./components/CredoraLogo";
 
 type NavView =
   | { kind: "dashboard" }
@@ -363,15 +363,19 @@ export function App() {
         className="flex w-60 shrink-0 flex-col border-r"
         style={{ background: "var(--bg-sidebar)", borderColor: "var(--border)" }}
       >
-        <div className="flex items-center gap-2.5 px-4 py-4">
+        <div className="flex items-center gap-2.5 border-b px-4 py-3.5" style={{ borderColor: "var(--border)" }}>
           <div
-            className="flex h-8 w-8 items-center justify-center rounded-lg"
-            style={{ background: "linear-gradient(135deg, #4f46e5, #1e293b)", color: "#fff" }}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border"
+            style={{
+              background: "var(--bg-app)",
+              borderColor: "var(--border-strong)",
+              color: "var(--text-primary)",
+            }}
           >
-            <ShieldCheck className="h-4 w-4" />
+            <CredoraLogo size={18} />
           </div>
           <div className="min-w-0">
-            <div className="truncate text-sm font-bold tracking-tight">Credora</div>
+            <div className="truncate text-[13px] font-semibold tracking-tight">Credora</div>
             <div className="truncate text-[11px]" style={{ color: "var(--text-muted)" }}>
               {status.vaultName}
             </div>
@@ -688,8 +692,8 @@ export function App() {
             />
             <input
               ref={searchInputRef}
-              className="input-base py-1.5 pl-9 pr-8 text-xs"
-              placeholder="Search names, providers, usernames, tags... (Ctrl+K)"
+              className="input-base py-1.5 pl-9 pr-14 text-xs"
+              placeholder="Search credentials..."
               value={searchText}
               onChange={(e) => {
                 setSearchText(e.target.value);
@@ -698,7 +702,7 @@ export function App() {
                 }
               }}
             />
-            {searchText && (
+            {searchText ? (
               <button
                 className="btn btn-ghost absolute right-1 top-1/2 -translate-y-1/2 p-1"
                 aria-label="Clear search"
@@ -706,6 +710,10 @@ export function App() {
               >
                 <X className="h-3.5 w-3.5" />
               </button>
+            ) : (
+              <span className="kbd pointer-events-none absolute right-2 top-1/2 -translate-y-1/2">
+                Ctrl K
+              </span>
             )}
           </div>
 
@@ -745,7 +753,9 @@ export function App() {
               onClick={handleLock}
               title="Lock Vault (Ctrl+L)"
             >
-              <Lock className="h-3.5 w-3.5" /> Lock
+              <Lock className="h-3.5 w-3.5" />
+              <span>Lock</span>
+              <span className="kbd ml-0.5">Ctrl L</span>
             </button>
           </div>
         </header>
@@ -779,28 +789,29 @@ export function App() {
                 {/* Stats cards */}
                 <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                   <StatCard
-                    label="Total Credentials"
+                    label="Credentials"
                     value={stats?.totalRecords ?? 0}
-                    color="var(--accent)"
                     onClick={() => openRecordsView("All Credentials", {})}
                   />
                   <StatCard
                     label="Favorites"
                     value={stats?.favoritesCount ?? 0}
-                    color="var(--warning)"
                     onClick={() => openRecordsView("Favorites", { favoritesOnly: true })}
                   />
                   <StatCard
                     label="Projects / Categories"
                     value={`${stats?.projectsCount ?? 0} / ${stats?.categoriesCount ?? 0}`}
-                    color="var(--success)"
                     onClick={() => openRecordsView("All Credentials", {})}
                   />
                   <StatCard
                     label="Expiring / Expired"
                     value={`${stats?.expiringSoonCount ?? 0} / ${stats?.expiredCount ?? 0}`}
                     color={
-                      (stats?.expiredCount ?? 0) > 0 ? "var(--danger)" : "var(--text-muted)"
+                      (stats?.expiredCount ?? 0) > 0
+                        ? "var(--danger)"
+                        : (stats?.expiringSoonCount ?? 0) > 0
+                          ? "var(--warning)"
+                          : undefined
                     }
                     onClick={() =>
                       openRecordsView(
@@ -882,23 +893,27 @@ export function App() {
                       <div className="mt-3 space-y-2.5">
                         {stats.byType.map(({ recordType, count }) => {
                           const meta = RECORD_TYPE_MAP[recordType];
-                          const pct = Math.max(8, Math.round((count / Math.max(1, stats.totalRecords)) * 100));
+                          const pct = Math.max(6, Math.round((count / Math.max(1, stats.totalRecords)) * 100));
                           return (
                             <button
                               key={recordType}
-                              className="block w-full cursor-pointer text-left"
+                              className="group block w-full cursor-pointer text-left"
                               onClick={() =>
                                 openRecordsView(meta.label, { recordType })
                               }
                             >
-                              <div className="flex justify-between text-xs">
-                                <span style={{ color: "var(--text-secondary)" }}>{meta.shortLabel}</span>
-                                <span className="font-mono">{count}</span>
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="transition-colors group-hover:text-[var(--text-primary)]" style={{ color: "var(--text-secondary)" }}>
+                                  {meta.shortLabel}
+                                </span>
+                                <span className="tabular-nums font-mono text-[11px]" style={{ color: "var(--text-muted)" }}>
+                                  {count}
+                                </span>
                               </div>
-                              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full" style={{ background: "var(--bg-surface-2)" }}>
+                              <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full" style={{ background: "var(--bg-surface-2)" }}>
                                 <div
-                                  className="h-full rounded-full"
-                                  style={{ width: `${pct}%`, background: meta.color }}
+                                  className="h-full rounded-full transition-opacity group-hover:opacity-100"
+                                  style={{ width: `${pct}%`, background: "var(--text-secondary)", opacity: 0.7 }}
                                 />
                               </div>
                             </button>
@@ -1018,7 +1033,7 @@ export function App() {
                         >
                           <input
                             type="checkbox"
-                            className="mt-1 h-3.5 w-3.5 accent-indigo-500"
+                            className="mt-1 h-3.5 w-3.5 accent-neutral-400"
                             checked={checked}
                             onClick={(e) => e.stopPropagation()}
                             onChange={(e) => {
@@ -1182,18 +1197,21 @@ function StatCard({
 }: {
   label: string;
   value: number | string;
-  color: string;
+  color?: string;
   onClick: () => void;
 }) {
   return (
     <button
-      className="card cursor-pointer p-4 text-left transition-colors hover:opacity-90"
+      className="card cursor-pointer px-4 py-3.5 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-2)]"
       onClick={onClick}
     >
-      <div className="text-xs" style={{ color: "var(--text-muted)" }}>
+      <div className="text-[11px] font-medium uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
         {label}
       </div>
-      <div className="mt-2 text-2xl font-bold tracking-tight" style={{ color }}>
+      <div
+        className="tabular-nums mt-1.5 text-2xl font-semibold tracking-tight"
+        style={{ color: color ?? "var(--text-primary)" }}
+      >
         {value}
       </div>
     </button>

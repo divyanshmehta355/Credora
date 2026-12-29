@@ -7,11 +7,11 @@ import {
   EyeOff,
   KeyRound,
   Lock,
-  ShieldCheck,
   ShieldAlert,
 } from "lucide-react";
 import { api, pickOpenFile } from "../api";
 import type { VaultStatus } from "../types";
+import { CredoraLogo } from "./CredoraLogo";
 
 interface VaultGateProps {
   status: VaultStatus;
@@ -167,7 +167,7 @@ export function VaultGate({ status, onUnlocked, onNotify }: VaultGateProps) {
   if (newRecoveryKey && pendingStatus) {
     return (
       <div className="flex h-full items-center justify-center p-6">
-        <div className="card w-full max-w-lg p-7 shadow-2xl">
+        <div className="card w-full max-w-lg p-7">
           <div className="flex items-center gap-3">
             <div
               className="flex h-11 w-11 items-center justify-center rounded-xl"
@@ -210,7 +210,7 @@ export function VaultGate({ status, onUnlocked, onNotify }: VaultGateProps) {
               type="checkbox"
               checked={acknowledged}
               onChange={(e) => setAcknowledged(e.target.checked)}
-              className="h-4 w-4 accent-indigo-500"
+              className="h-4 w-4 accent-neutral-400"
             />
             <span style={{ color: "var(--text-secondary)" }}>
               I have stored this recovery key safely offline.
@@ -237,21 +237,24 @@ export function VaultGate({ status, onUnlocked, onNotify }: VaultGateProps) {
 
   return (
     <div className="flex h-full items-center justify-center p-6">
-      <div className="card w-full max-w-md p-7 shadow-2xl">
-        <div className="flex flex-col items-center text-center">
+      <div className="card w-full max-w-sm p-7">
+        <div className="flex items-center gap-3">
           <div
-            className="flex h-14 w-14 items-center justify-center rounded-2xl shadow-lg"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border"
             style={{
-              background: "linear-gradient(135deg, #4f46e5, #1e293b)",
-              color: "#fff",
+              background: "var(--bg-app)",
+              borderColor: "var(--border-strong)",
+              color: "var(--text-primary)",
             }}
           >
-            <ShieldCheck className="h-7 w-7" />
+            <CredoraLogo size={24} />
           </div>
-          <h1 className="mt-4 text-2xl font-bold tracking-tight">Credora</h1>
-          <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
-            Local-first encrypted developer credential vault
-          </p>
+          <div>
+            <h1 className="text-lg font-semibold tracking-tight">Credora</h1>
+            <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+              Local encrypted vault
+            </p>
+          </div>
         </div>
 
         {error && (

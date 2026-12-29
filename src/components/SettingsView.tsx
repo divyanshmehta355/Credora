@@ -216,7 +216,7 @@ export function SettingsView({
         <label className="flex cursor-pointer items-center gap-2 text-xs">
           <input
             type="checkbox"
-            className="h-4 w-4 accent-indigo-500"
+            className="h-4 w-4 accent-neutral-400"
             checked={settings.fetchFavicons}
             onChange={(e) => setSettings((s) => ({ ...s, fetchFavicons: e.target.checked }))}
           />
