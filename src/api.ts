@@ -13,15 +13,20 @@ import type {
   ImportReport,
   Project,
   RecordDetail,
+  RecordKeyInfo,
   RecordSummary,
   RecordType,
   RestoreResult,
   SearchQuery,
+  SecurityOverview,
+  ShamirShareBundle,
+  ShareValidationResult,
   Tag,
   TemplateField,
   UpsertRecordInput,
   VaultSettings,
   VaultStatus,
+  CcieReport,
 } from "./types";
 
 export const api = {
@@ -112,6 +117,27 @@ export const api = {
 
   fetchFavicon: (provider: string, url: string, name: string) =>
     invoke<string | null>("fetch_favicon", { provider, url, name }),
+
+  getSecurityOverview: () => invoke<SecurityOverview>("get_security_overview"),
+  runCcieDiagnostics: () => invoke<CcieReport>("run_ccie_diagnostics"),
+  getRecordKeyInfo: (recordId: string) => invoke<RecordKeyInfo>("get_record_key_info", { recordId }),
+  rotateRecordKey: (recordId: string) => invoke<RecordKeyInfo>("rotate_record_key", { recordId }),
+  upgradeLegacyRecords: () => invoke<number>("upgrade_legacy_records"),
+  updateArgon2Params: (
+    currentPassword: string,
+    memoryKib: number,
+    iterations: number,
+    parallelism: number,
+  ) => invoke<void>("update_argon2_params", { currentPassword, memoryKib, iterations, parallelism }),
+  generateRecoveryShares: (currentPassword: string, threshold: number, total: number) =>
+    invoke<ShamirShareBundle>("generate_recovery_shares", { currentPassword, threshold, total }),
+  validateRecoveryShare: (share: string) =>
+    invoke<ShareValidationResult>("validate_recovery_share", { share }),
+  recoverWithShares: (shares: string[], newPassword: string) =>
+    invoke<VaultStatus>("recover_with_shares", { shares, newPassword }),
+  enableDpapiBinding: (currentPassword: string) =>
+    invoke<void>("enable_dpapi_binding", { currentPassword }),
+  disableDpapiBinding: () => invoke<void>("disable_dpapi_binding"),
 };
 
 export async function pickOpenFile(filters: { name: string; extensions: string[] }[]): Promise<string | null> {

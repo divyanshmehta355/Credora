@@ -1,6 +1,13 @@
-# Credora Architecture
+# Credora BLACKBOX Architecture
 
-Credora follows a strict modular desktop architecture with all sensitive logic isolated in Rust.
+Credora BLACKBOX follows a modular desktop architecture with all sensitive and cryptographic logic isolated in Rust.
+
+New BLACKBOX modules:
+- **`src-tauri/src/merkle.rs`** — Domain-separated BLAKE3 Merkle tree builder & official test vectors.
+- **`src-tauri/src/shamir.rs`** — Optional Shamir k-of-n threshold recovery (`sharks`) with BLAKE3-checksummed versioned shares.
+- **`src-tauri/src/dpapi.rs`** — Optional user-scoped Windows DPAPI wrapper (`CryptProtectData` / `CryptUnprotectData`).
+- **`src-tauri/src/ccie.rs`** — Credora Cryptographic Integrity Engine (envelope, REK, AEAD, Merkle root, KDF, backup freshness, and honest limitation reporting).
+- **`src-tauri/src/favicon.rs`** — Native Rust `ureq` + OS SChannel HTTPS favicon fetcher with SSRF guards and encrypted SQLite caching.
 
 ```text
 +-------------------------------------------------------+

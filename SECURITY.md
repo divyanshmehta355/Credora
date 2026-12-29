@@ -1,4 +1,4 @@
-# Credora Security Policy & Threat Model
+# Credora BLACKBOX Security Policy & Threat Model
 
 > **Important:** Credora has **not** been independently audited by a third-party cryptography or security firm. Do not treat it as independently certified for high-risk production environments without your own review.
 
@@ -12,7 +12,12 @@
 | Authenticated Encryption | **XChaCha20-Poly1305** with unique 192-bit (24-byte) random nonce per encryption operation |
 | Associated Data (AAD) | Domain- and ID-bound strings (`credora:v1:<domain>:<vault_id>[:<item_id>]`) preventing ciphertext swapping across records or vaults |
 | Versioned Envelopes | Stored explicitly (`envelope_version = 1`, `nonce BLOB`, `payload BLOB`) |
-| Memory Zeroization | `zeroize` (`Zeroizing`, `ZeroizeOnDrop`) applied to keys, derived buffers, and decrypted in-memory `RecordPayload` maps on lock/drop |
+| Record Encryption Keys (REK) | Independent random 256-bit key per record, wrapped by VEK (`credora:v1:rek-wrap:<vault_id>:<record_id>`); supports per-record rotation and cryptographic erasure on delete |
+| Integrity (Merkle Tree) | Domain-separated **BLAKE3** Merkle tree over encrypted records + REK envelopes; odd trailing nodes promoted; root authenticated with VEK in `cryptographic_metadata` |
+| Threshold Recovery | Optional **Shamir's Secret Sharing** (`sharks` over GF(256)), versioned checksummed share format (`CREDORA-SHARE-v1`), configurable `k`-of-`n` (e.g., `3`-of-`5`) |
+| Device Binding (Optional) | User-scoped Windows DPAPI (`CryptProtectData`, never `LOCAL_MACHINE`) wrapping an optional VEK copy; does not replace master password or auto-unlock |
+| Post-Quantum Readiness | Versioned envelope structure prepared for future hybrid ML-KEM key encapsulation (not yet enabled) |
+| Memory Zeroization | `zeroize` (`Zeroizing`, `ZeroizeOnDrop`) and `secrecy::SecretString` applied to keys, password inputs, derived buffers, and in-memory record maps on lock/drop |
 | Unlock Throttling | Failed attempt counter and exponential backoff (`lockout_until`) persisted in SQLite `vault_metadata` |
 
 ## What Is Encrypted on Disk
@@ -45,7 +50,9 @@ Credora opens SQLite with:
 
 - **Compromised host / malware:** A keylogger, memory scraper, or administrator-level attacker running on the unlocked machine can capture secrets in memory or on screen.
 - **JavaScript/WebView memory:** When a user explicitly clicks **Reveal**, that secret crosses IPC into React state until hidden/locked; JavaScript engines do not guarantee deterministic zeroization of GC-managed strings.
-- **Windows Hello:** Not enabled in this build because safe biometric unlock requires OS-keystore-backed VEK binding (`KeyCredentialManager` / DPAPI).
+- **Merkle tree rollback limit:** A Merkle tree detects out-of-band tampering, corruption, and partial modifications; it cannot prevent full-device rollback by an attacker controlling disk snapshots or both database and unlocked VEK.
+- **Cryptographic erasure limit:** Deleting a record removes its wrapped REK envelope and encrypted row with `PRAGMA secure_delete = ON`, but SSD wear leveling, VSS snapshots, and OS backups may retain older physical blocks.
+- **Windows Hello:** Not enabled in this build because safe biometric unlock requires OS-keystore-backed VEK binding (`KeyCredentialManager`).
 - **Backup passwords:** `.credora` backups are encrypted with the password provided at backup creation; losing that password makes the backup unrecoverable.
 - **Plaintext exports:** Selected-record JSON/CSV exports require explicit user confirmation and write unencrypted data to disk.
 - **Dynamic favicon fetching:** When enabled in Settings (default on), Credora makes direct HTTPS requests (via `ureq` with OS native TLS / SChannel, 5s timeout, max 128 KiB, no third-party favicon proxy) to the saved domain to fetch raster favicons (`PNG`/`ICO`/`JPEG`/`GIF`/`WEBP` magic-byte verified; SVG/HTML rejected; IP/private/local hosts and unsafe redirect hops blocked). Cached icons are encrypted in SQLite under a vault-salted SHA-256 domain hash. Disable this toggle in Settings for strictly offline operation.

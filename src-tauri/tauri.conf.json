@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Credora",
+  "productName": "Credora BLACKBOX",
   "version": "0.1.0",
   "identifier": "dev.credora.vault",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Credora",
+        "title": "Credora BLACKBOX",
         "width": 1280,
         "height": 820,
         "minWidth": 900,
@@ -40,7 +40,7 @@
         "installMode": "currentUser"
       }
     },
-    "shortDescription": "Local-first encrypted developer credential vault",
+    "shortDescription": "Credora BLACKBOX — local-first cryptographic developer credential vault",
     "longDescription": "Credora is an open-source, local-first Windows desktop application for securely storing and organizing developer credentials, API keys, tokens, database connection strings, SSH keys, certificates, environment variables, and secure notes."
   }
 }

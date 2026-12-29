@@ -6,9 +6,10 @@ use tauri::State;
 use crate::clipboard::ClipboardManager;
 use crate::error::{CredoraError, Result};
 use crate::models::{
-    AttachmentSummary, AuditEvent, BackupVerifyResult, Category, ClipboardStatus,
+    AttachmentSummary, AuditEvent, BackupVerifyResult, Category, CcieReport, ClipboardStatus,
     CreateVaultResult, CustomProvider, CustomTemplate, DashboardStats, ImportReport, Project,
-    RecordDetail, RecordSummary, RecordType, SearchQuery, Tag, TemplateField, UpsertRecordInput,
+    RecordDetail, RecordKeyInfo, RecordSummary, RecordType, SearchQuery, SecurityOverview,
+    ShamirShareBundle, ShareValidationResult, Tag, TemplateField, UpsertRecordInput,
     VaultSettings, VaultStatus,
 };
 use crate::vault::VaultEngine;
@@ -436,4 +437,91 @@ pub async fn fetch_favicon(
     }
 
     Ok(fetched)
+}
+
+#[tauri::command]
+pub fn get_security_overview(state: State<'_, AppState>) -> Result<SecurityOverview> {
+    let mut engine = lock_engine(&state)?;
+    engine.security_overview()
+}
+
+#[tauri::command]
+pub fn run_ccie_diagnostics(state: State<'_, AppState>) -> Result<CcieReport> {
+    let mut engine = lock_engine(&state)?;
+    engine.run_ccie_diagnostics()
+}
+
+#[tauri::command]
+pub fn get_record_key_info(state: State<'_, AppState>, record_id: String) -> Result<RecordKeyInfo> {
+    let engine = lock_engine(&state)?;
+    engine.get_record_key_info(&record_id)
+}
+
+#[tauri::command]
+pub fn rotate_record_key(state: State<'_, AppState>, record_id: String) -> Result<RecordKeyInfo> {
+    let mut engine = lock_engine(&state)?;
+    engine.rotate_record_key(&record_id)
+}
+
+#[tauri::command]
+pub fn upgrade_legacy_records(state: State<'_, AppState>) -> Result<usize> {
+    let mut engine = lock_engine(&state)?;
+    engine.upgrade_legacy_records()
+}
+
+#[tauri::command]
+pub fn update_argon2_params(
+    state: State<'_, AppState>,
+    current_password: String,
+    memory_kib: u32,
+    iterations: u32,
+    parallelism: u32,
+) -> Result<()> {
+    let mut engine = lock_engine(&state)?;
+    engine.update_argon2_params(&current_password, memory_kib, iterations, parallelism)
+}
+
+#[tauri::command]
+pub fn generate_recovery_shares(
+    state: State<'_, AppState>,
+    current_password: String,
+    threshold: u8,
+    total: u8,
+) -> Result<ShamirShareBundle> {
+    let mut engine = lock_engine(&state)?;
+    engine.generate_recovery_shares(&current_password, threshold, total)
+}
+
+#[tauri::command]
+pub fn validate_recovery_share(
+    state: State<'_, AppState>,
+    share: String,
+) -> Result<ShareValidationResult> {
+    let engine = lock_engine(&state)?;
+    Ok(engine.validate_recovery_share(&share))
+}
+
+#[tauri::command]
+pub fn recover_with_shares(
+    state: State<'_, AppState>,
+    shares: Vec<String>,
+    new_password: String,
+) -> Result<VaultStatus> {
+    let mut engine = lock_engine(&state)?;
+    engine.recover_with_shares(&shares, &new_password)
+}
+
+#[tauri::command]
+pub fn enable_dpapi_binding(
+    state: State<'_, AppState>,
+    current_password: String,
+) -> Result<()> {
+    let mut engine = lock_engine(&state)?;
+    engine.enable_dpapi_binding(&current_password)
+}
+
+#[tauri::command]
+pub fn disable_dpapi_binding(state: State<'_, AppState>) -> Result<()> {
+    let mut engine = lock_engine(&state)?;
+    engine.disable_dpapi_binding()
 }

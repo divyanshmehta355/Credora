@@ -28,6 +28,10 @@ export interface VaultStatus {
   settings: VaultSettings;
   kdfSummary: string | null;
   windowsHelloAvailable: boolean;
+  dpapiAvailable: boolean;
+  dpapiEnabled: boolean;
+  merkleRootShort: string | null;
+  lastBackupAt: string | null;
 }
 
 export interface CreateVaultResult {
@@ -227,6 +231,80 @@ export interface ImportReport {
 export interface RestoreResult {
   report: ImportReport;
   recoveryKey: string | null;
+}
+
+export interface CcieCheck {
+  id: string;
+  name: string;
+  status: "pass" | "warn" | "fail";
+  detail: string;
+}
+
+export interface CcieReport {
+  overallStatus: "pass" | "warn" | "fail";
+  checkedAt: string;
+  schemaVersion: number;
+  envelopeVersion: number;
+  merkleRootHex: string | null;
+  totalRecords: number;
+  rekProtectedRecords: number;
+  legacyRecords: number;
+  checks: CcieCheck[];
+  limitations: string[];
+}
+
+export interface ShamirSetMeta {
+  setId: string;
+  threshold: number;
+  total: number;
+  createdAt: string;
+}
+
+export interface BackupMetaInfo {
+  formatVersion: number;
+  recordCount: number;
+  merkleRootShort: string;
+  createdAt: string;
+}
+
+export interface SecurityOverview {
+  blackboxVersion: string;
+  cipher: string;
+  integrityScheme: string;
+  memoryKib: number;
+  iterations: number;
+  parallelism: number;
+  merkleRootHex: string | null;
+  totalRecords: number;
+  rekProtectedRecords: number;
+  legacyRecords: number;
+  dpapiAvailable: boolean;
+  dpapiEnabled: boolean;
+  shamirActiveSet: ShamirSetMeta | null;
+  lastBackup: BackupMetaInfo | null;
+  pqcStatus: string;
+}
+
+export interface ShamirShareBundle {
+  setId: string;
+  threshold: number;
+  total: number;
+  shares: string[];
+}
+
+export interface ShareValidationResult {
+  valid: boolean;
+  setId: string | null;
+  threshold: number | null;
+  total: number | null;
+  index: number | null;
+  message: string;
+}
+
+export interface RecordKeyInfo {
+  hasIndependentRek: boolean;
+  keyVersion: number;
+  rotatedAt: string | null;
 }
 
 export interface RecordTypeMeta {

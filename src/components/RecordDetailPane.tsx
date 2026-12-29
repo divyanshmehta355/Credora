@@ -9,6 +9,7 @@ import {
   EyeOff,
   FileText,
   Paperclip,
+  RefreshCw,
   Star,
   Trash2,
   Upload,
@@ -22,6 +23,7 @@ import {
   type Category,
   type Project,
   type RecordDetail,
+  type RecordKeyInfo,
 } from "../types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ServiceLogo } from "./ServiceLogo";
@@ -59,11 +61,14 @@ export function RecordDetailPane({
   const [notesRevealed, setNotesRevealed] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteAttId, setDeleteAttId] = useState<string | null>(null);
+  const [keyInfo, setKeyInfo] = useState<RecordKeyInfo | null>(null);
+  const [rotating, setRotating] = useState(false);
 
-  // Clear revealed secrets whenever switching records.
+  // Clear revealed secrets & reload REK info whenever switching records.
   useEffect(() => {
     setRevealed({});
     setNotesRevealed(null);
+    api.getRecordKeyInfo(record.id).then(setKeyInfo).catch(() => setKeyInfo(null));
   }, [record.id]);
 
   // Auto-hide revealed secrets after timeout.
@@ -469,10 +474,36 @@ export function RecordDetailPane({
             </span>
           ))}
         </div>
-        <div className="flex flex-wrap gap-x-5 gap-y-1 text-[11px]">
-          <span>Created: {formatRelativeDate(record.createdAt)}</span>
-          <span>Updated: {formatRelativeDate(record.updatedAt)}</span>
-          {record.expiresAt && <span>Expires: {record.expiresAt.slice(0, 10)}</span>}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex flex-wrap gap-x-5 gap-y-1">
+            <span>Created: {formatRelativeDate(record.createdAt)}</span>
+            <span>Updated: {formatRelativeDate(record.updatedAt)}</span>
+            {record.expiresAt && <span>Expires: {record.expiresAt.slice(0, 10)}</span>}
+            {keyInfo && (
+              <span className="font-mono">
+                {keyInfo.hasIndependentRek ? `REK v${keyInfo.keyVersion}` : "Legacy VEK"}
+              </span>
+            )}
+          </div>
+          <button
+            className="btn btn-ghost px-2 py-0.5 text-[11px]"
+            disabled={rotating}
+            onClick={async () => {
+              setRotating(true);
+              try {
+                const updated = await api.rotateRecordKey(record.id);
+                setKeyInfo(updated);
+                onNotify(`Rotated record encryption key (v${updated.keyVersion}).`, "success");
+              } catch (err) {
+                onNotify(String(err), "error");
+              } finally {
+                setRotating(false);
+              }
+            }}
+          >
+            <RefreshCw className={`h-3 w-3 ${rotating ? "animate-spin" : ""}`} />
+            {keyInfo?.hasIndependentRek ? "Rotate Key" : "Upgrade to REK"}
+          </button>
         </div>
       </div>
 

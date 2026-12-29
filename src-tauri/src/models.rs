@@ -297,6 +297,10 @@ pub struct VaultStatus {
     pub settings: VaultSettings,
     pub kdf_summary: Option<String>,
     pub windows_hello_available: bool,
+    pub dpapi_available: bool,
+    pub dpapi_enabled: bool,
+    pub merkle_root_short: Option<String>,
+    pub last_backup_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -426,4 +430,94 @@ pub struct PlaintextExportRecord {
     pub expires_at: Option<String>,
     pub secret_fields: Vec<SecretField>,
     pub custom_fields: Vec<CustomField>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CcieCheck {
+    pub id: String,
+    pub name: String,
+    pub status: String, // "pass" | "warn" | "fail"
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CcieReport {
+    pub overall_status: String, // "pass" | "warn" | "fail"
+    pub checked_at: String,
+    pub schema_version: i64,
+    pub envelope_version: u32,
+    pub merkle_root_hex: Option<String>,
+    pub total_records: usize,
+    pub rek_protected_records: usize,
+    pub legacy_records: usize,
+    pub checks: Vec<CcieCheck>,
+    pub limitations: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecurityOverview {
+    pub blackbox_version: String,
+    pub cipher: String,
+    pub integrity_scheme: String,
+    pub memory_kib: u32,
+    pub iterations: u32,
+    pub parallelism: u32,
+    pub merkle_root_hex: Option<String>,
+    pub total_records: usize,
+    pub rek_protected_records: usize,
+    pub legacy_records: usize,
+    pub dpapi_available: bool,
+    pub dpapi_enabled: bool,
+    pub shamir_active_set: Option<ShamirSetMeta>,
+    pub last_backup: Option<BackupMetaInfo>,
+    pub pqc_status: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShamirSetMeta {
+    pub set_id: String,
+    pub threshold: u8,
+    pub total: u8,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShamirShareBundle {
+    pub set_id: String,
+    pub threshold: u8,
+    pub total: u8,
+    pub shares: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareValidationResult {
+    pub valid: bool,
+    pub set_id: Option<String>,
+    pub threshold: Option<u8>,
+    pub total: Option<u8>,
+    pub index: Option<u8>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupMetaInfo {
+    pub format_version: u32,
+    pub record_count: usize,
+    pub merkle_root_short: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordKeyInfo {
+    pub has_independent_rek: bool,
+    pub key_version: u32,
+    pub rotated_at: Option<String>,
 }

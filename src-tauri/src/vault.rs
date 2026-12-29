@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use rusqlite::Connection;
+use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::{Zeroize, Zeroizing};
@@ -12,21 +13,27 @@ use crate::backup::{
     create_backup_file, decrypt_backup_file, parse_csv_import, parse_json_import,
     verify_backup_file, write_plaintext_export,
 };
+use crate::ccie;
 use crate::clipboard::ClipboardManager;
 use crate::crypto::{
     aad_for, b64_decode, b64_encode, decrypt, derive_key, encrypt, generate_recovery_key,
     generate_vault_key, normalize_recovery_key, sha256_hex, unwrap_vault_key, wrap_vault_key,
     KdfParams, VaultKey,
 };
-use crate::db::{self, StoredAttachmentRow, StoredRecordRow, StoredVaultMeta};
+use crate::db::{self, StoredAttachmentRow, StoredRecordKeyRow, StoredRecordRow, StoredVaultMeta};
+use crate::dpapi;
 use crate::error::{CredoraError, Result};
+use crate::merkle::{build_merkle_tree, MerkleLeafInput};
 use crate::models::{
     AttachmentSummary, AuditEvent, BackupAttachmentEntry, BackupRecordEntry, BackupSnapshot,
-    BackupVerifyResult, Category, CreateVaultResult, CustomField, CustomProvider, CustomTemplate,
-    DashboardStats, ImportReport, PlaintextExportRecord, Project, RecordDetail, RecordPayload,
-    RecordSummary, RecordType, SearchQuery, SecretField, SecretFieldDescriptor, Tag, TemplateField,
-    TypeCount, UpsertRecordInput, VaultSettings, VaultStatus,
+    BackupVerifyResult, Category, CcieReport, CreateVaultResult, CustomField, CustomProvider,
+    CustomTemplate, DashboardStats, ImportReport, PlaintextExportRecord, Project, RecordDetail,
+    RecordKeyInfo, RecordPayload, RecordSummary, RecordType, SearchQuery, SecretField,
+    SecretFieldDescriptor, SecurityOverview, ShamirSetMeta, ShamirShareBundle,
+    ShareValidationResult, Tag, TemplateField, TypeCount, UpsertRecordInput, VaultSettings,
+    VaultStatus,
 };
+use crate::shamir;
 
 const MAX_ATTACHMENT_BYTES: u64 = 25 * 1024 * 1024; // 25 MiB per attachment
 const MIN_PASSWORD_LEN: usize = 8;
@@ -143,6 +150,10 @@ impl VaultEngine {
                 settings: VaultSettings::default(),
                 kdf_summary: None,
                 windows_hello_available: false,
+                dpapi_available: dpapi::is_available(),
+                dpapi_enabled: false,
+                merkle_root_short: None,
+                last_backup_at: None,
             });
         };
 
@@ -153,6 +164,19 @@ impl VaultEngine {
             meta.kdf.iterations,
             meta.kdf.parallelism
         );
+        let dpapi_enabled = db::get_crypto_meta(&self.conn, "dpapi_wrapped_vek")
+            .ok()
+            .flatten()
+            .is_some();
+        let merkle_root_short = db::get_crypto_meta(&self.conn, "merkle_root_hex")
+            .ok()
+            .flatten()
+            .map(|s| s.trim_matches('"').chars().take(16).collect());
+        let last_backup_at = db::get_latest_backup_metadata(&self.conn)
+            .ok()
+            .flatten()
+            .map(|b| b.created_at);
+
         Ok(VaultStatus {
             initialized: true,
             unlocked: self.unlocked.is_some(),
@@ -163,9 +187,13 @@ impl VaultEngine {
             failed_attempts: meta.failed_attempts,
             settings: meta.settings,
             kdf_summary: Some(kdf_summary),
-            // Windows Hello requires OS-keystore-backed VEK enrollment (KeyCredentialManager/DPAPI).
+            // Windows Hello requires OS-keystore-backed VEK enrollment (KeyCredentialManager).
             // Kept honestly false until hardware-backed enrollment is implemented.
             windows_hello_available: false,
+            dpapi_available: dpapi::is_available(),
+            dpapi_enabled,
+            merkle_root_short,
+            last_backup_at,
         })
     }
 
@@ -177,15 +205,15 @@ impl VaultEngine {
 
         let clean_name = {
             let trimmed = vault_name.trim();
-            if trimmed.is_empty() { "Credora Vault" } else { trimmed }
+            if trimmed.is_empty() { "Credora BLACKBOX Vault" } else { trimmed }
         };
 
         let vault_id = Uuid::new_v4().to_string();
         let vek = generate_vault_key();
 
-        let pw_bytes = Zeroizing::new(master_password.as_bytes().to_vec());
+        let pw_secret = SecretString::from(master_password.to_string());
         let kdf = self.new_kdf();
-        let kek = derive_key(&pw_bytes, &kdf)?;
+        let kek = derive_key(pw_secret.expose_secret().as_bytes(), &kdf)?;
         let wrapped_vek = wrap_vault_key(&kek, &vek, "kek-wrap", &vault_id)?;
 
         let recovery_key = generate_recovery_key();
@@ -211,7 +239,20 @@ impl VaultEngine {
         };
         db::save_vault_meta(&self.conn, &meta)?;
         seed_default_categories(&self.conn)?;
-        let _ = db::insert_audit_event(&self.conn, "vault_created", "Local encrypted vault created.");
+        let _ = Self::rebuild_merkle_tree(&self.conn, &vault_id, &vek)?;
+        let _ = db::set_crypto_meta(
+            &self.conn,
+            "blackbox_spec",
+            &serde_json::json!({
+                "version": "1.0",
+                "cipher": "XChaCha20-Poly1305",
+                "kdf": "Argon2id",
+                "integrity": "BLAKE3-Merkle-v1",
+                "pqc_readiness": "envelope-v1-ready"
+            })
+            .to_string(),
+        );
+        let _ = db::insert_audit_event(&self.conn, "vault_created", "Credora BLACKBOX encrypted vault created.");
 
         self.unlocked = Some(UnlockedState {
             vault_id,
@@ -421,16 +462,61 @@ impl VaultEngine {
         self.unlocked.as_ref().ok_or(CredoraError::VaultLocked)
     }
 
+    fn rebuild_merkle_tree(conn: &Connection, vault_id: &str, vek: &VaultKey) -> Result<String> {
+        let rows = db::list_record_rows(conn)?;
+        let key_rows = db::list_record_key_rows(conn)?;
+        let key_map: HashMap<&str, &StoredRecordKeyRow> =
+            key_rows.iter().map(|k| (k.record_id.as_str(), k)).collect();
+
+        let leaves: Vec<MerkleLeafInput<'_>> = rows
+            .iter()
+            .map(|row| {
+                let krow = key_map.get(row.id.as_str()).copied();
+                MerkleLeafInput {
+                    record_id: &row.id,
+                    envelope_version: row.envelope.version,
+                    record_nonce: &row.envelope.nonce,
+                    record_ciphertext: &row.envelope.ciphertext,
+                    rek_version: krow.map(|k| k.envelope.version),
+                    rek_nonce: krow.map(|k| k.envelope.nonce.as_slice()),
+                    rek_ciphertext: krow.map(|k| k.envelope.ciphertext.as_slice()),
+                }
+            })
+            .collect();
+
+        let tree = build_merkle_tree(leaves);
+        db::replace_merkle_nodes(conn, &tree.nodes)?;
+        ccie::store_authenticated_merkle_root(conn, vault_id, vek, &tree.root_hex)?;
+        db::set_crypto_meta(conn, "merkle_root_hex", &serde_json::to_string(&tree.root_hex)?)?;
+        Ok(tree.root_hex)
+    }
+
     fn decrypt_all_records(
         &self,
         vault_id: &str,
         vek: &VaultKey,
     ) -> Result<HashMap<String, RecordPayload>> {
         let rows = db::list_record_rows(&self.conn)?;
+        let key_rows = db::list_record_key_rows(&self.conn)?;
+        let key_map: HashMap<&str, &StoredRecordKeyRow> =
+            key_rows.iter().map(|k| (k.record_id.as_str(), k)).collect();
+
         let mut map = HashMap::with_capacity(rows.len());
         for row in rows {
             let aad = aad_for("record", vault_id, Some(&row.id));
-            let plaintext = decrypt(vek, &row.envelope, &aad)?;
+            let plaintext = if let Some(krow) = key_map.get(row.id.as_str()) {
+                // BLACKBOX v3 record: unwrap independent Record Encryption Key (REK) first.
+                let rek = unwrap_vault_key(
+                    vek,
+                    &krow.envelope,
+                    "rek-wrap",
+                    &format!("{vault_id}:{}", row.id),
+                )?;
+                decrypt(&rek, &row.envelope, &aad)?
+            } else {
+                // Backward-compatible v1/v2 legacy record encrypted directly under VEK.
+                decrypt(vek, &row.envelope, &aad)?
+            };
             let payload: RecordPayload = serde_json::from_slice(&plaintext)?;
             map.insert(row.id, payload);
         }
@@ -446,7 +532,29 @@ impl VaultEngine {
     ) -> Result<()> {
         let json = Zeroizing::new(serde_json::to_vec(payload)?);
         let aad = aad_for("record", vault_id, Some(&row_meta.id));
-        let envelope = encrypt(vek, &json, &aad)?;
+
+        // Reuse existing REK version increment on update, or generate fresh 256-bit REK for new record.
+        let existing_key = db::get_record_key_row(conn, &row_meta.id)?;
+        let (rek, key_version, key_created_at) = if let Some(prev) = existing_key {
+            let unwrapped = unwrap_vault_key(
+                vek,
+                &prev.envelope,
+                "rek-wrap",
+                &format!("{vault_id}:{}", row_meta.id),
+            )?;
+            (unwrapped, prev.key_version, prev.created_at)
+        } else {
+            (generate_vault_key(), 1, row_meta.created_at.clone())
+        };
+
+        let envelope = encrypt(&rek, &json, &aad)?;
+        let wrapped_rek = wrap_vault_key(
+            vek,
+            &rek,
+            "rek-wrap",
+            &format!("{vault_id}:{}", row_meta.id),
+        )?;
+
         let row = StoredRecordRow {
             id: row_meta.id.clone(),
             vault_id: vault_id.to_string(),
@@ -460,8 +568,20 @@ impl VaultEngine {
             envelope,
         };
         db::upsert_record_row(conn, &row)?;
+        db::upsert_record_key_row(
+            conn,
+            &StoredRecordKeyRow {
+                record_id: row_meta.id.clone(),
+                vault_id: vault_id.to_string(),
+                key_version,
+                envelope: wrapped_rek,
+                created_at: key_created_at,
+                rotated_at: row_meta.updated_at.clone(),
+            },
+        )?;
         db::set_record_tags(conn, &row_meta.id, &row_meta.tags)?;
         db::set_favorite(conn, &row_meta.id, row_meta.is_favorite)?;
+        let _ = Self::rebuild_merkle_tree(conn, vault_id, vek)?;
         Ok(())
     }
 
@@ -592,7 +712,12 @@ impl VaultEngine {
     }
 
     pub fn delete_record(&mut self, record_id: &str) -> Result<()> {
-        self.require_unlocked()?;
+        let (vault_id, vek) = {
+            let state = self.require_unlocked()?;
+            (state.vault_id.clone(), state.vek.clone())
+        };
+        // Cryptographic erasure: delete wrapped REK envelope first, then encrypted payload.
+        db::delete_record_key_row(&self.conn, record_id)?;
         db::delete_record_row(&self.conn, record_id)?;
         if let Some(state) = self.unlocked.as_mut() {
             if let Some(mut old) = state.records.remove(record_id) {
@@ -600,7 +725,348 @@ impl VaultEngine {
             }
             state.last_activity = Instant::now();
         }
-        let _ = db::insert_audit_event(&self.conn, "record_deleted", "Credential record deleted.");
+        let _ = Self::rebuild_merkle_tree(&self.conn, &vault_id, &vek)?;
+        let _ = db::insert_audit_event(
+            &self.conn,
+            "record_deleted",
+            "Credential record and wrapped REK cryptographically erased.",
+        );
+        Ok(())
+    }
+
+    pub fn rotate_record_key(&mut self, record_id: &str) -> Result<RecordKeyInfo> {
+        let (vault_id, vek, payload) = {
+            let state = self.require_unlocked()?;
+            let payload = state
+                .records
+                .get(record_id)
+                .cloned()
+                .ok_or_else(|| CredoraError::NotFound("Record".into()))?;
+            (state.vault_id.clone(), state.vek.clone(), payload)
+        };
+        let mut row = db::list_record_rows(&self.conn)?
+            .into_iter()
+            .find(|r| r.id == record_id)
+            .ok_or_else(|| CredoraError::NotFound("Record".into()))?;
+        let existing_key = db::get_record_key_row(&self.conn, record_id)?;
+        let next_version = existing_key.as_ref().map(|k| k.key_version + 1).unwrap_or(1);
+        let created_at = existing_key
+            .as_ref()
+            .map(|k| k.created_at.clone())
+            .unwrap_or_else(|| row.created_at.clone());
+
+        let new_rek = generate_vault_key();
+        let json = Zeroizing::new(serde_json::to_vec(&payload)?);
+        let aad = aad_for("record", &vault_id, Some(record_id));
+        let now = Utc::now().to_rfc3339();
+        row.envelope = encrypt(&new_rek, &json, &aad)?;
+        row.updated_at = now.clone();
+        let wrapped_rek = wrap_vault_key(&vek, &new_rek, "rek-wrap", &format!("{vault_id}:{record_id}"))?;
+
+        db::upsert_record_row(&self.conn, &row)?;
+        db::upsert_record_key_row(
+            &self.conn,
+            &StoredRecordKeyRow {
+                record_id: record_id.to_string(),
+                vault_id: vault_id.clone(),
+                key_version: next_version,
+                envelope: wrapped_rek,
+                created_at,
+                rotated_at: now.clone(),
+            },
+        )?;
+        let _ = Self::rebuild_merkle_tree(&self.conn, &vault_id, &vek)?;
+        let _ = db::insert_audit_event(
+            &self.conn,
+            "rek_rotated",
+            &format!("Independent record encryption key rotated (v{next_version})."),
+        );
+        self.touch();
+
+        Ok(RecordKeyInfo {
+            has_independent_rek: true,
+            key_version: next_version,
+            rotated_at: Some(now),
+        })
+    }
+
+    pub fn get_record_key_info(&self, record_id: &str) -> Result<RecordKeyInfo> {
+        self.require_unlocked()?;
+        if let Some(row) = db::get_record_key_row(&self.conn, record_id)? {
+            Ok(RecordKeyInfo {
+                has_independent_rek: true,
+                key_version: row.key_version,
+                rotated_at: Some(row.rotated_at),
+            })
+        } else {
+            Ok(RecordKeyInfo {
+                has_independent_rek: false,
+                key_version: 0,
+                rotated_at: None,
+            })
+        }
+    }
+
+    pub fn upgrade_legacy_records(&mut self) -> Result<usize> {
+        let rows = db::list_record_rows(&self.conn)?;
+        let mut upgraded = 0usize;
+        for row in rows {
+            if db::get_record_key_row(&self.conn, &row.id)?.is_none() {
+                self.rotate_record_key(&row.id)?;
+                upgraded += 1;
+            }
+        }
+        if upgraded > 0 {
+            let _ = db::insert_audit_event(
+                &self.conn,
+                "legacy_rek_upgrade",
+                &format!("Upgraded {upgraded} legacy record(s) to independent REKs."),
+            );
+        } else {
+            let (vault_id, vek) = {
+                let s = self.require_unlocked()?;
+                (s.vault_id.clone(), s.vek.clone())
+            };
+            let _ = Self::rebuild_merkle_tree(&self.conn, &vault_id, &vek)?;
+        }
+        Ok(upgraded)
+    }
+
+    pub fn run_ccie_diagnostics(&mut self) -> Result<CcieReport> {
+        let meta = db::load_vault_meta(&self.conn)?.ok_or(CredoraError::VaultNotInitialized)?;
+        let (vault_id, vek) = {
+            let state = self.require_unlocked()?;
+            (state.vault_id.clone(), state.vek.clone())
+        };
+        self.touch();
+        ccie::run_diagnostics(&self.conn, &meta, &vault_id, &vek)
+    }
+
+    pub fn security_overview(&mut self) -> Result<SecurityOverview> {
+        let meta = db::load_vault_meta(&self.conn)?.ok_or(CredoraError::VaultNotInitialized)?;
+        self.require_unlocked()?;
+        let rows = db::list_record_rows(&self.conn)?;
+        let key_rows = db::list_record_key_rows(&self.conn)?;
+        let rek_protected = key_rows.len().min(rows.len());
+        let legacy = rows.len().saturating_sub(rek_protected);
+
+        let merkle_root_hex = db::get_crypto_meta(&self.conn, "merkle_root_hex")?
+            .map(|s| s.trim_matches('"').to_string());
+        let dpapi_enabled = db::get_crypto_meta(&self.conn, "dpapi_wrapped_vek")?.is_some();
+        let shamir_active_set = db::get_crypto_meta(&self.conn, "shamir_set_meta")?
+            .and_then(|j| serde_json::from_str::<ShamirSetMeta>(&j).ok());
+        let last_backup = db::get_latest_backup_metadata(&self.conn)?;
+        self.touch();
+
+        Ok(SecurityOverview {
+            blackbox_version: "1.0".to_string(),
+            cipher: "XChaCha20-Poly1305 (256-bit, 192-bit nonce)".to_string(),
+            integrity_scheme: "BLAKE3 Merkle Tree (domain-separated v1)".to_string(),
+            memory_kib: meta.kdf.memory_kib,
+            iterations: meta.kdf.iterations,
+            parallelism: meta.kdf.parallelism,
+            merkle_root_hex,
+            total_records: rows.len(),
+            rek_protected_records: rek_protected,
+            legacy_records: legacy,
+            dpapi_available: dpapi::is_available(),
+            dpapi_enabled,
+            shamir_active_set,
+            last_backup,
+            pqc_status: "Versioned envelope v1 ready for future hybrid ML-KEM key encapsulation (not yet enabled).".to_string(),
+        })
+    }
+
+    pub fn update_argon2_params(
+        &mut self,
+        current_password: &str,
+        memory_kib: u32,
+        iterations: u32,
+        parallelism: u32,
+    ) -> Result<()> {
+        if !(32_768..=262_144).contains(&memory_kib) {
+            return Err(CredoraError::InvalidInput(
+                "Argon2id memory must be between 32 MiB and 256 MiB.".into(),
+            ));
+        }
+        if !(2..=6).contains(&iterations) {
+            return Err(CredoraError::InvalidInput(
+                "Argon2id iterations must be between 2 and 6.".into(),
+            ));
+        }
+        if !(1..=8).contains(&parallelism) {
+            return Err(CredoraError::InvalidInput(
+                "Argon2id parallelism must be between 1 and 8.".into(),
+            ));
+        }
+
+        let meta = db::load_vault_meta(&self.conn)?.ok_or(CredoraError::VaultNotInitialized)?;
+        let pw_secret = SecretString::from(current_password.to_string());
+        let current_kek = derive_key(pw_secret.expose_secret().as_bytes(), &meta.kdf)?;
+        let vek = unwrap_vault_key(&current_kek, &meta.wrapped_vek, "kek-wrap", &meta.vault_id)
+            .map_err(|_| CredoraError::InvalidCredentials)?;
+
+        let new_kdf = KdfParams::new_with(memory_kib, iterations, parallelism);
+        let new_kek = derive_key(pw_secret.expose_secret().as_bytes(), &new_kdf)?;
+        let new_wrapped = wrap_vault_key(&new_kek, &vek, "kek-wrap", &meta.vault_id)?;
+        db::update_password_wrap(&self.conn, &new_kdf, &new_wrapped)?;
+        let _ = db::insert_audit_event(
+            &self.conn,
+            "kdf_updated",
+            &format!(
+                "Argon2id parameters updated ({} MiB, t={iterations}, p={parallelism}).",
+                memory_kib / 1024
+            ),
+        );
+        self.touch();
+        Ok(())
+    }
+
+    pub fn generate_recovery_shares(
+        &mut self,
+        current_password: &str,
+        threshold: u8,
+        total: u8,
+    ) -> Result<ShamirShareBundle> {
+        let meta = db::load_vault_meta(&self.conn)?.ok_or(CredoraError::VaultNotInitialized)?;
+        let pw_secret = SecretString::from(current_password.to_string());
+        let kek = derive_key(pw_secret.expose_secret().as_bytes(), &meta.kdf)?;
+        let vek = unwrap_vault_key(&kek, &meta.wrapped_vek, "kek-wrap", &meta.vault_id)
+            .map_err(|_| CredoraError::InvalidCredentials)?;
+
+        let set_id = Uuid::new_v4().simple().to_string()[..12].to_string();
+        let gen = shamir::split_secret(vek.as_bytes(), &set_id, threshold, total)?;
+        let set_meta = ShamirSetMeta {
+            set_id: gen.set_id.clone(),
+            threshold: gen.threshold,
+            total: gen.total,
+            created_at: Utc::now().to_rfc3339(),
+        };
+        db::set_crypto_meta(&self.conn, "shamir_set_meta", &serde_json::to_string(&set_meta)?)?;
+        let _ = db::insert_audit_event(
+            &self.conn,
+            "shamir_shares_generated",
+            &format!("Generated {threshold}-of-{total} offline recovery share set."),
+        );
+        self.touch();
+        Ok(ShamirShareBundle {
+            set_id: gen.set_id,
+            threshold: gen.threshold,
+            total: gen.total,
+            shares: gen.shares,
+        })
+    }
+
+    pub fn validate_recovery_share(&self, share: &str) -> ShareValidationResult {
+        match shamir::parse_and_validate_share(share) {
+            Ok(ps) => ShareValidationResult {
+                valid: true,
+                set_id: Some(ps.set_id),
+                threshold: Some(ps.threshold),
+                total: Some(ps.total),
+                index: Some(ps.index),
+                message: format!(
+                    "Valid share #{} ({}-of-{} threshold, set {}).",
+                    ps.index, ps.threshold, ps.total, "verified"
+                ),
+            },
+            Err(e) => ShareValidationResult {
+                valid: false,
+                set_id: None,
+                threshold: None,
+                total: None,
+                index: None,
+                message: e.to_string(),
+            },
+        }
+    }
+
+    pub fn recover_with_shares(
+        &mut self,
+        shares: &[String],
+        new_password: &str,
+    ) -> Result<VaultStatus> {
+        validate_password(new_password)?;
+        let meta = db::load_vault_meta(&self.conn)?.ok_or(CredoraError::VaultNotInitialized)?;
+        let remaining = remaining_lockout_seconds(&meta);
+        if remaining > 0 {
+            return Err(CredoraError::LockedOut(remaining));
+        }
+
+        let (set_id, raw_vek) = shamir::recover_secret(shares)?;
+        let active_set = db::get_crypto_meta(&self.conn, "shamir_set_meta")?
+            .and_then(|j| serde_json::from_str::<ShamirSetMeta>(&j).ok());
+        if let Some(active) = active_set {
+            if active.set_id != set_id {
+                return Err(CredoraError::InvalidInput(
+                    "These recovery shares do not match the active share set for this vault.".into(),
+                ));
+            }
+        }
+
+        let vek = VaultKey::from_bytes(*raw_vek);
+        // Verify reconstructed VEK actually decrypts the vault before modifying the password wrap.
+        let records = self
+            .decrypt_all_records(&meta.vault_id, &vek)
+            .map_err(|_| CredoraError::InvalidRecoveryKey)?;
+        if db::get_crypto_meta(&self.conn, "trusted_merkle_root")?.is_some() {
+            let report = ccie::run_diagnostics(&self.conn, &meta, &meta.vault_id, &vek)?;
+            if report.checks.iter().any(|c| c.id == "merkle_root" && c.status == "fail") {
+                return Err(CredoraError::InvalidRecoveryKey);
+            }
+        }
+
+        let pw_secret = SecretString::from(new_password.to_string());
+        let new_kdf = self.new_kdf();
+        let new_kek = derive_key(pw_secret.expose_secret().as_bytes(), &new_kdf)?;
+        let new_wrapped = wrap_vault_key(&new_kek, &vek, "kek-wrap", &meta.vault_id)?;
+        db::update_password_wrap(&self.conn, &new_kdf, &new_wrapped)?;
+
+        let _ = db::insert_audit_event(
+            &self.conn,
+            "vault_recovered_shamir",
+            "Master password reset using Shamir threshold recovery shares.",
+        );
+        self.unlocked = Some(UnlockedState {
+            vault_id: meta.vault_id,
+            vek,
+            records,
+            last_activity: Instant::now(),
+        });
+        self.status()
+    }
+
+    pub fn enable_dpapi_binding(&mut self, current_password: &str) -> Result<()> {
+        let meta = db::load_vault_meta(&self.conn)?.ok_or(CredoraError::VaultNotInitialized)?;
+        let pw_secret = SecretString::from(current_password.to_string());
+        let kek = derive_key(pw_secret.expose_secret().as_bytes(), &meta.kdf)?;
+        let vek = unwrap_vault_key(&kek, &meta.wrapped_vek, "kek-wrap", &meta.vault_id)
+            .map_err(|_| CredoraError::InvalidCredentials)?;
+
+        let protected = dpapi::protect_bytes(vek.as_bytes(), "Credora BLACKBOX Vault Key")?;
+        db::set_crypto_meta(
+            &self.conn,
+            "dpapi_wrapped_vek",
+            &serde_json::to_string(&b64_encode(&protected))?,
+        )?;
+        let _ = db::insert_audit_event(
+            &self.conn,
+            "dpapi_enabled",
+            "Optional Windows DPAPI user-profile binding enabled.",
+        );
+        self.touch();
+        Ok(())
+    }
+
+    pub fn disable_dpapi_binding(&mut self) -> Result<()> {
+        self.require_unlocked()?;
+        db::delete_crypto_meta(&self.conn, "dpapi_wrapped_vek")?;
+        let _ = db::insert_audit_event(
+            &self.conn,
+            "dpapi_disabled",
+            "Optional Windows DPAPI binding removed.",
+        );
+        self.touch();
         Ok(())
     }
 
@@ -1271,11 +1737,21 @@ impl VaultEngine {
     pub fn create_encrypted_backup(&mut self, dest_path: &Path, backup_password: &str) -> Result<()> {
         let vault_id = self.require_unlocked()?.vault_id.clone();
         let snapshot = self.build_backup_snapshot()?;
+        let rec_count = snapshot.records.len();
         create_backup_file(dest_path, &vault_id, &snapshot, backup_password)?;
+        let root_hex = db::get_crypto_meta(&self.conn, "merkle_root_hex")?
+            .map(|s| s.trim_matches('"').to_string())
+            .unwrap_or_default();
+        let _ = db::insert_backup_metadata(
+            &self.conn,
+            crate::backup::BACKUP_FORMAT_VERSION,
+            rec_count,
+            &root_hex,
+        );
         let _ = db::insert_audit_event(
             &self.conn,
             "backup_created",
-            &format!("Encrypted .credora backup created ({} records).", snapshot.records.len()),
+            &format!("Encrypted .credora backup created ({rec_count} records)."),
         );
         self.touch();
         Ok(())
@@ -1382,6 +1858,7 @@ impl VaultEngine {
             state.last_activity = Instant::now();
         }
 
+        let _ = Self::rebuild_merkle_tree(&self.conn, &vault_id, &vek)?;
         let _ = db::insert_audit_event(
             &self.conn,
             "backup_restored",
@@ -1764,5 +2241,114 @@ mod tests {
             engine.unlock("BadPass!"),
             Err(CredoraError::LockedOut(_))
         ));
+    }
+
+    #[test]
+    fn blackbox_rek_merkle_ccie_shamir_and_erasure() {
+        let mut engine = VaultEngine::open_in_memory_for_test(ClipboardManager::new()).unwrap();
+        engine.create_vault("BLACKBOX Test", "MasterPass!999").unwrap();
+
+        let rec = engine
+            .upsert_record(UpsertRecordInput {
+                id: None,
+                record_type: RecordType::ApiKey,
+                name: "Neon Prod Key".into(),
+                provider: "Neon".into(),
+                username: "dev".into(),
+                url: "https://console.neon.tech".into(),
+                notes: Some("top secret note".into()),
+                keep_existing_notes: false,
+                category_id: None,
+                project_id: None,
+                environment: "production".into(),
+                tags: vec!["neon".into()],
+                is_favorite: false,
+                expires_at: None,
+                secret_fields: vec![UpsertSecretFieldInput {
+                    id: None,
+                    label: "API Key".into(),
+                    value: Some("neon_secret_value_abc".into()),
+                    kind: "key".into(),
+                    keep_existing: false,
+                }],
+                custom_fields: vec![],
+            })
+            .unwrap();
+
+        // Independent REK envelope exists with version 1.
+        let info1 = engine.get_record_key_info(&rec.id).unwrap();
+        assert!(info1.has_independent_rek && info1.key_version == 1);
+        let row_before = db::get_record_key_row(&engine.conn, &rec.id).unwrap().unwrap();
+
+        // Rotate REK independently -> new wrapped key, version 2, plaintext intact.
+        let info2 = engine.rotate_record_key(&rec.id).unwrap();
+        assert_eq!(info2.key_version, 2);
+        let row_after = db::get_record_key_row(&engine.conn, &rec.id).unwrap().unwrap();
+        assert_ne!(row_before.envelope.ciphertext, row_after.envelope.ciphertext);
+        let fid = rec.secret_fields[0].id.clone();
+        assert_eq!(
+            engine.reveal_secret_field(&rec.id, &fid).unwrap(),
+            "neon_secret_value_abc"
+        );
+
+        // CCIE passes on healthy vault (only warn may be backup freshness / low test KDF).
+        let report_ok = engine.run_ccie_diagnostics().unwrap();
+        assert!(!report_ok.checks.iter().any(|c| c.status == "fail"));
+        let report_json = serde_json::to_string(&report_ok).unwrap();
+        assert!(!report_json.contains("neon_secret_value_abc"));
+        assert!(!report_json.contains("MasterPass!999"));
+
+        // Shamir 3-of-5 recovery workflow.
+        let bundle = engine.generate_recovery_shares("MasterPass!999", 3, 5).unwrap();
+        assert_eq!(bundle.shares.len(), 5);
+        assert!(engine.validate_recovery_share(&bundle.shares[0]).valid);
+
+        engine.lock().unwrap();
+        // Fewer than 3 shares rejected.
+        assert!(engine.recover_with_shares(&bundle.shares[..2], "ShamirNewPass!1").is_err());
+        // Valid 3-of-5 resets master password & unlocks.
+        engine
+            .recover_with_shares(
+                &[
+                    bundle.shares[0].clone(),
+                    bundle.shares[2].clone(),
+                    bundle.shares[4].clone(),
+                ],
+                "ShamirNewPass!1",
+            )
+            .unwrap();
+        assert_eq!(
+            engine.reveal_secret_field(&rec.id, &fid).unwrap(),
+            "neon_secret_value_abc"
+        );
+
+        // Tamper encrypted payload in SQLite -> CCIE MUST fail both record_auth & merkle_root.
+        let mut stored = db::list_record_rows(&engine.conn).unwrap().pop().unwrap();
+        stored.envelope.ciphertext[0] ^= 0xFF;
+        db::upsert_record_row(&engine.conn, &stored).unwrap();
+        let report_tampered = engine.run_ccie_diagnostics().unwrap();
+        assert_eq!(report_tampered.overall_status, "fail");
+        assert!(report_tampered
+            .checks
+            .iter()
+            .any(|c| c.id == "merkle_root" && c.status == "fail"));
+        assert!(report_tampered
+            .checks
+            .iter()
+            .any(|c| c.id == "record_auth" && c.status == "fail"));
+
+        // Cryptographic erasure removes REK envelope and updates Merkle root cleanly.
+        engine.delete_record(&rec.id).unwrap();
+        assert!(db::get_record_key_row(&engine.conn, &rec.id).unwrap().is_none());
+        let report_after_del = engine.run_ccie_diagnostics().unwrap();
+        assert!(!report_after_del.checks.iter().any(|c| c.status == "fail"));
+
+        // Ensure no secret leaked into audit log.
+        let audits = engine.list_audit_events(100).unwrap();
+        for ev in audits {
+            assert!(!ev.summary.contains("neon_secret_value_abc"));
+            assert!(!ev.summary.contains("MasterPass!999"));
+            assert!(!ev.summary.contains("ShamirNewPass!1"));
+        }
     }
 }

@@ -20,13 +20,14 @@ interface VaultGateProps {
 }
 
 export function VaultGate({ status, onUnlocked, onNotify }: VaultGateProps) {
-  const [mode, setMode] = useState<"main" | "recover" | "restore">(
+  const [mode, setMode] = useState<"main" | "recover" | "shares" | "restore">(
     status.initialized ? "main" : "main",
   );
   const [vaultName, setVaultName] = useState("My Credora Vault");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [recoveryInput, setRecoveryInput] = useState("");
+  const [sharesInput, setSharesInput] = useState("");
   const [restorePath, setRestorePath] = useState("");
   const [restorePassword, setRestorePassword] = useState("");
   const [showPw, setShowPw] = useState(false);
@@ -112,6 +113,36 @@ export function VaultGate({ status, onUnlocked, onNotify }: VaultGateProps) {
       setPassword("");
       setConfirmPassword("");
       onNotify("Master password reset using offline recovery key.", "success");
+      onUnlocked(updated);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleRecoverShares(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (password.length < 8) {
+      setError("New master password must be at least 8 characters.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
+    const list = sharesInput
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    setLoading(true);
+    try {
+      const updated = await api.recoverWithShares(list, password);
+      setSharesInput("");
+      setPassword("");
+      setConfirmPassword("");
+      onNotify("Master password reset using Shamir recovery shares.", "success");
       onUnlocked(updated);
     } catch (err) {
       setError(String(err));
@@ -250,7 +281,9 @@ export function VaultGate({ status, onUnlocked, onNotify }: VaultGateProps) {
             <CredoraLogo size={24} />
           </div>
           <div>
-            <h1 className="text-lg font-semibold tracking-tight">Credora</h1>
+            <h1 className="text-lg font-semibold tracking-tight">
+              Credora <span className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: "var(--text-muted)" }}>BLACKBOX</span>
+            </h1>
             <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
               Local encrypted vault
             </p>
@@ -471,6 +504,70 @@ export function VaultGate({ status, onUnlocked, onNotify }: VaultGateProps) {
             >
               <KeyRound className="h-3.5 w-3.5" />
               Forgot password? Use offline recovery key
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost w-full text-xs"
+              onClick={() => {
+                setError(null);
+                setMode("shares");
+              }}
+            >
+              Recover with Shamir shares
+            </button>
+          </form>
+        )}
+
+        {status.initialized && mode === "shares" && (
+          <form onSubmit={handleRecoverShares} className="mt-5 space-y-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+                Recovery Shares (one per line)
+              </label>
+              <textarea
+                className="input-base min-h-[110px] font-mono text-[11px]"
+                value={sharesInput}
+                onChange={(e) => setSharesInput(e.target.value)}
+                placeholder={"CREDORA-SHARE-v1...\nCREDORA-SHARE-v1...\nCREDORA-SHARE-v1..."}
+                required
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+                New Master Password
+              </label>
+              <input
+                type="password"
+                className="input-base"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+                Confirm New Password
+              </label>
+              <input
+                type="password"
+                className="input-base"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                required
+              />
+            </div>
+            <button className="btn btn-primary w-full py-2.5" disabled={loading || lockout > 0}>
+              {loading ? "Reconstructing key..." : "Reconstruct & Reset Password"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost w-full text-xs"
+              onClick={() => {
+                setError(null);
+                setMode("main");
+              }}
+            >
+              Back to Unlock
             </button>
           </form>
         )}

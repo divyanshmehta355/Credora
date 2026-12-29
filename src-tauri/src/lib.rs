@@ -1,11 +1,15 @@
 mod backup;
+mod ccie;
 mod clipboard;
 mod commands;
 mod crypto;
 mod db;
+mod dpapi;
 mod error;
 mod favicon;
+mod merkle;
 mod models;
+mod shamir;
 mod vault;
 
 use std::sync::Mutex;
@@ -45,14 +49,14 @@ pub fn run() {
             });
 
             // System tray: Show/Hide, Lock Vault, Quit (no auto-start, no background unlock).
-            let show_item = MenuItem::with_id(app, "show", "Show Credora", true, None::<&str>)?;
+            let show_item = MenuItem::with_id(app, "show", "Show Credora BLACKBOX", true, None::<&str>)?;
             let lock_item = MenuItem::with_id(app, "lock", "Lock Vault", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Quit Credora", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit Credora BLACKBOX", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_item, &lock_item, &quit_item])?;
 
             let mut tray = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("Credora")
+                .tooltip("Credora BLACKBOX")
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "show" => {
                         if let Some(win) = app.get_webview_window("main") {
@@ -147,6 +151,17 @@ pub fn run() {
             commands::import_records,
             commands::export_selected_plaintext,
             commands::fetch_favicon,
+            commands::get_security_overview,
+            commands::run_ccie_diagnostics,
+            commands::get_record_key_info,
+            commands::rotate_record_key,
+            commands::upgrade_legacy_records,
+            commands::update_argon2_params,
+            commands::generate_recovery_shares,
+            commands::validate_recovery_share,
+            commands::recover_with_shares,
+            commands::enable_dpapi_binding,
+            commands::disable_dpapi_binding,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Credora application");

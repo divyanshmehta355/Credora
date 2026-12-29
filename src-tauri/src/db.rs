@@ -9,7 +9,7 @@ use crate::models::{
     AuditEvent, Category, CustomProvider, CustomTemplate, Project, VaultSettings,
 };
 
-pub const CURRENT_SCHEMA_VERSION: i64 = 2;
+pub const CURRENT_SCHEMA_VERSION: i64 = 3;
 
 pub struct StoredVaultMeta {
     pub vault_id: String,
@@ -44,6 +44,15 @@ pub struct StoredAttachmentRow {
     pub size_bytes: u64,
     pub created_at: String,
     pub envelope: EncryptedEnvelope,
+}
+
+pub struct StoredRecordKeyRow {
+    pub record_id: String,
+    pub vault_id: String,
+    pub key_version: u32,
+    pub envelope: EncryptedEnvelope,
+    pub created_at: String,
+    pub rotated_at: String,
 }
 
 pub fn open_database(path: &Path) -> Result<Connection> {
@@ -220,6 +229,48 @@ fn run_migrations(conn: &Connection) -> Result<()> {
                 nonce BLOB NOT NULL,
                 encrypted_data BLOB NOT NULL,
                 updated_at TEXT NOT NULL
+            );",
+        )?;
+        tx.execute(
+            "INSERT INTO schema_migrations (version, applied_at) VALUES (2, ?1)",
+            params![Utc::now().to_rfc3339()],
+        )?;
+        tx.commit()?;
+    }
+
+    if current < 3 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS record_key_envelopes (
+                record_id TEXT PRIMARY KEY REFERENCES encrypted_records(id) ON DELETE CASCADE,
+                vault_id TEXT NOT NULL,
+                key_version INTEGER NOT NULL DEFAULT 1,
+                envelope_version INTEGER NOT NULL,
+                nonce BLOB NOT NULL,
+                wrapped_key BLOB NOT NULL,
+                created_at TEXT NOT NULL,
+                rotated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS merkle_nodes (
+                level INTEGER NOT NULL,
+                node_index INTEGER NOT NULL,
+                hash_hex TEXT NOT NULL,
+                PRIMARY KEY (level, node_index)
+            );
+
+            CREATE TABLE IF NOT EXISTS cryptographic_metadata (
+                key TEXT PRIMARY KEY,
+                value_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS backup_metadata (
+                id TEXT PRIMARY KEY,
+                format_version INTEGER NOT NULL,
+                record_count INTEGER NOT NULL,
+                merkle_root_hex TEXT NOT NULL,
+                created_at TEXT NOT NULL
             );",
         )?;
         tx.execute(
@@ -831,13 +882,202 @@ pub fn put_favicon_cache(
     Ok(())
 }
 
+pub fn upsert_record_key_row(conn: &Connection, row: &StoredRecordKeyRow) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO record_key_envelopes (
+            record_id, vault_id, key_version, envelope_version, nonce, wrapped_key, created_at, rotated_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            row.record_id,
+            row.vault_id,
+            row.key_version,
+            row.envelope.version,
+            row.envelope.nonce.as_slice(),
+            row.envelope.ciphertext,
+            row.created_at,
+            row.rotated_at,
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn get_record_key_row(conn: &Connection, record_id: &str) -> Result<Option<StoredRecordKeyRow>> {
+    let row = conn
+        .query_row(
+            "SELECT record_id, vault_id, key_version, envelope_version, nonce, wrapped_key, created_at, rotated_at
+             FROM record_key_envelopes WHERE record_id = ?1",
+            params![record_id],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, u32>(2)?,
+                    r.get::<_, u32>(3)?,
+                    r.get::<_, Vec<u8>>(4)?,
+                    r.get::<_, Vec<u8>>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, String>(7)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some(t) = row else {
+        return Ok(None);
+    };
+    Ok(Some(StoredRecordKeyRow {
+        record_id: t.0,
+        vault_id: t.1,
+        key_version: t.2,
+        envelope: EncryptedEnvelope {
+            version: t.3,
+            nonce: nonce_from_slice(&t.4)?,
+            ciphertext: t.5,
+        },
+        created_at: t.6,
+        rotated_at: t.7,
+    }))
+}
+
+pub fn list_record_key_rows(conn: &Connection) -> Result<Vec<StoredRecordKeyRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT record_id, vault_id, key_version, envelope_version, nonce, wrapped_key, created_at, rotated_at
+         FROM record_key_envelopes",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, u32>(2)?,
+            r.get::<_, u32>(3)?,
+            r.get::<_, Vec<u8>>(4)?,
+            r.get::<_, Vec<u8>>(5)?,
+            r.get::<_, String>(6)?,
+            r.get::<_, String>(7)?,
+        ))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        let t = row?;
+        out.push(StoredRecordKeyRow {
+            record_id: t.0,
+            vault_id: t.1,
+            key_version: t.2,
+            envelope: EncryptedEnvelope {
+                version: t.3,
+                nonce: nonce_from_slice(&t.4)?,
+                ciphertext: t.5,
+            },
+            created_at: t.6,
+            rotated_at: t.7,
+        });
+    }
+    Ok(out)
+}
+
+pub fn delete_record_key_row(conn: &Connection, record_id: &str) -> Result<()> {
+    conn.execute(
+        "DELETE FROM record_key_envelopes WHERE record_id = ?1",
+        params![record_id],
+    )?;
+    Ok(())
+}
+
+pub fn replace_merkle_nodes(conn: &Connection, nodes: &[crate::merkle::MerkleNodeRow]) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    tx.execute("DELETE FROM merkle_nodes", [])?;
+    for n in nodes {
+        tx.execute(
+            "INSERT INTO merkle_nodes (level, node_index, hash_hex) VALUES (?1, ?2, ?3)",
+            params![n.level, n.node_index, n.hash_hex],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn set_crypto_meta(conn: &Connection, key: &str, value_json: &str) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO cryptographic_metadata (key, value_json, updated_at) VALUES (?1, ?2, ?3)",
+        params![key, value_json, Utc::now().to_rfc3339()],
+    )?;
+    Ok(())
+}
+
+pub fn get_crypto_meta(conn: &Connection, key: &str) -> Result<Option<String>> {
+    let val = conn
+        .query_row(
+            "SELECT value_json FROM cryptographic_metadata WHERE key = ?1",
+            params![key],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(val)
+}
+
+pub fn delete_crypto_meta(conn: &Connection, key: &str) -> Result<()> {
+    conn.execute("DELETE FROM cryptographic_metadata WHERE key = ?1", params![key])?;
+    Ok(())
+}
+
+pub fn insert_backup_metadata(
+    conn: &Connection,
+    format_version: u32,
+    record_count: usize,
+    merkle_root_hex: &str,
+) -> Result<()> {
+    let id = uuid::Uuid::new_v4().to_string();
+    conn.execute(
+        "INSERT INTO backup_metadata (id, format_version, record_count, merkle_root_hex, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            id,
+            format_version,
+            record_count as i64,
+            merkle_root_hex,
+            Utc::now().to_rfc3339()
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn get_latest_backup_metadata(conn: &Connection) -> Result<Option<crate::models::BackupMetaInfo>> {
+    let row = conn
+        .query_row(
+            "SELECT format_version, record_count, merkle_root_hex, created_at
+             FROM backup_metadata ORDER BY created_at DESC LIMIT 1",
+            [],
+            |r| {
+                let root: String = r.get(2)?;
+                Ok(crate::models::BackupMetaInfo {
+                    format_version: r.get(0)?,
+                    record_count: r.get::<_, i64>(1)?.max(0) as usize,
+                    merkle_root_short: root.chars().take(16).collect(),
+                    created_at: r.get(3)?,
+                })
+            },
+        )
+        .optional()?;
+    Ok(row)
+}
+
+pub fn schema_version(conn: &Connection) -> Result<i64> {
+    let v: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(v)
+}
+
 pub fn clear_all_vault_data(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "DELETE FROM attachment_metadata;
          DELETE FROM favorites;
          DELETE FROM record_tags;
          DELETE FROM tags;
+         DELETE FROM record_key_envelopes;
          DELETE FROM encrypted_records;
+         DELETE FROM merkle_nodes;
          DELETE FROM custom_templates;
          DELETE FROM custom_providers;
          DELETE FROM projects;

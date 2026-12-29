@@ -15,6 +15,7 @@ import {
   Plus,
   Search,
   Settings,
+  ShieldCheck,
   Star,
   Sun,
   Trash2,
@@ -48,11 +49,13 @@ import { BackupView } from "./components/BackupView";
 import { SettingsView } from "./components/SettingsView";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { CredoraLogo } from "./components/CredoraLogo";
+import { SecurityDiagnosticsView } from "./components/SecurityDiagnosticsView";
 
 type NavView =
   | { kind: "dashboard" }
   | { kind: "records"; title: string; filter: SearchQuery }
   | { kind: "backup" }
+  | { kind: "security" }
   | { kind: "settings" };
 
 interface Toast {
@@ -375,7 +378,9 @@ export function App() {
             <CredoraLogo size={18} />
           </div>
           <div className="min-w-0">
-            <div className="truncate text-[13px] font-semibold tracking-tight">Credora</div>
+            <div className="truncate text-[13px] font-semibold tracking-tight">
+              Credora <span className="font-mono text-[9px] font-medium uppercase tracking-widest" style={{ color: "var(--text-muted)" }}>BLACKBOX</span>
+            </div>
             <div className="truncate text-[11px]" style={{ color: "var(--text-muted)" }}>
               {status.vaultName}
             </div>
@@ -652,6 +657,18 @@ export function App() {
         {/* Bottom nav */}
         <div className="space-y-0.5 border-t p-3" style={{ borderColor: "var(--border)" }}>
           <button
+            className={navItemClass(nav.kind === "security")}
+            style={{
+              background: nav.kind === "security" ? "var(--accent-soft)" : "transparent",
+              color: nav.kind === "security" ? "var(--accent)" : "var(--text-secondary)",
+            }}
+            onClick={() => setNav({ kind: "security" })}
+          >
+            <span className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4" /> Security & CCIE
+            </span>
+          </button>
+          <button
             className={navItemClass(nav.kind === "backup")}
             style={{
               background: nav.kind === "backup" ? "var(--accent-soft)" : "transparent",
@@ -804,25 +821,34 @@ export function App() {
                     onClick={() => openRecordsView("All Credentials", {})}
                   />
                   <StatCard
-                    label="Expiring / Expired"
-                    value={`${stats?.expiringSoonCount ?? 0} / ${stats?.expiredCount ?? 0}`}
-                    color={
-                      (stats?.expiredCount ?? 0) > 0
-                        ? "var(--danger)"
-                        : (stats?.expiringSoonCount ?? 0) > 0
-                          ? "var(--warning)"
-                          : undefined
-                    }
-                    onClick={() =>
-                      openRecordsView(
-                        "Expiring Soon",
-                        (stats?.expiredCount ?? 0) > 0
-                          ? { expiryFilter: "expired" }
-                          : { expiryFilter: "soon" },
-                      )
-                    }
+                    label="Last Backup"
+                    value={status.lastBackupAt ? formatRelativeDate(status.lastBackupAt) : "None"}
+                    color={status.lastBackupAt ? undefined : "var(--warning)"}
+                    onClick={() => setNav({ kind: "backup" })}
                   />
                 </div>
+
+                {/* BLACKBOX security bar */}
+                <button
+                  className="card flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-left text-xs transition-colors hover:border-[var(--border-strong)]"
+                  onClick={() => setNav({ kind: "security" })}
+                >
+                  <span className="flex items-center gap-2">
+                    <ShieldCheck className="h-3.5 w-3.5" style={{ color: "var(--success)" }} />
+                    <span className="font-medium">BLACKBOX Security</span>
+                    {status.merkleRootShort && (
+                      <span className="font-mono text-[11px]" style={{ color: "var(--text-muted)" }}>
+                        Root {status.merkleRootShort}…
+                      </span>
+                    )}
+                    {status.dpapiEnabled && (
+                      <span className="font-mono text-[11px]" style={{ color: "var(--text-muted)" }}>
+                        · DPAPI
+                      </span>
+                    )}
+                  </span>
+                  <span style={{ color: "var(--text-muted)" }}>Run CCIE diagnostics →</span>
+                </button>
 
                 <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
                   {/* Recent */}
@@ -1115,6 +1141,15 @@ export function App() {
                   </div>
                 )}
               </div>
+            </div>
+          )}
+
+          {nav.kind === "security" && (
+            <div className="h-full overflow-y-auto">
+              <SecurityDiagnosticsView
+                onStatusChanged={() => void refreshStatus()}
+                onNotify={notify}
+              />
             </div>
           )}
 

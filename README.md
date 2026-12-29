@@ -1,6 +1,6 @@
-# Credora
+# Credora BLACKBOX
 
-**Credora** is an open-source, local-first Windows desktop application for securely storing, organizing, and managing developer credentials — API keys, database connection strings, service accounts, cloud credentials, SSH credentials, Git credentials, certificates, environment variables, and secure notes.
+**Credora BLACKBOX** is an open-source, local-first Windows desktop credential vault built around hierarchical envelope encryption, independent per-record encryption keys, BLAKE3 Merkle-tree integrity verification, Shamir threshold recovery, and the **Credora Cryptographic Integrity Engine (CCIE)**.
 
 > **No account. No cloud backend. No telemetry.** Clone, build, install, create a local vault, and use it completely offline.
 
@@ -8,7 +8,8 @@
 
 ## Key Features
 
-- **Envelope encryption:** Random 256-bit Vault Encryption Key (VEK) wrapped by an Argon2id-derived KEK (`64 MiB`, `t=3`, `p=4`) and authenticated with XChaCha20-Poly1305, unique 24-byte nonces, and domain-bound associated data (AAD).
+- **Hierarchical envelope encryption (BLACKBOX):** Random 256-bit VEK wrapped by Argon2id (`64 MiB`, `t=3`, `p=4`, user-tunable within safe bounds) and XChaCha20-Poly1305; each record is encrypted under its own independent 256-bit Record Encryption Key (REK) wrapped by the VEK, supporting per-record key rotation and cryptographic erasure on delete.
+- **Integrity & recovery:** Domain-separated BLAKE3 Merkle tree with VEK-authenticated root, **CCIE** diagnostics engine, single offline recovery key, optional Shamir k-of-n threshold recovery (`sharks`), optional user-scoped Windows DPAPI binding (never auto-unlocks), unlock throttling, and `zeroize`/`secrecy` memory cleanup.
 - **Whole-record encryption:** Names, providers, usernames, URLs, notes, secret fields, custom fields, and attachments are encrypted inside binary blobs in SQLite. No plaintext secret search index is written to disk.
 - **Offline recovery & throttling:** 256-bit offline recovery key generated at vault creation, master password change (re-wraps VEK), exponential unlock throttling persisted across restarts, and zeroization of sensitive memory on lock/drop.
 - **Developer credential types:** Database connection strings, API keys & secrets, service accounts, cloud credentials, SSH credentials, Git credentials, certificates, environment variables, secure notes, and custom credentials — plus custom providers and custom record templates.
