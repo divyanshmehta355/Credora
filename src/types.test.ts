@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { formatBytes, generateSecret, getExpiryState } from "./types";
+import { resolveServiceLogoKey } from "./components/ServiceLogo";
 
 describe("Credora helper utilities", () => {
+  it("resolves offline service logos from provider, URL host, or name", () => {
+    expect(resolveServiceLogoKey("Neon", "", "")).toBe("neon");
+    expect(resolveServiceLogoKey("", "https://console.neon.tech/app/projects", "")).toBe("neon");
+    expect(resolveServiceLogoKey("", "", "Neon Prod Postgres")).toBe("neon");
+    expect(resolveServiceLogoKey("", "https://github.com/org/repo", "")).toBe("github");
+    expect(resolveServiceLogoKey("UnknownInternalApp", "", "")).toBeNull();
+  });
+
   it("classifies expiry states accurately", () => {
     const past = new Date(Date.now() - 86400_000 * 5).toISOString().slice(0, 10);
     const soon = new Date(Date.now() + 86400_000 * 10).toISOString().slice(0, 10);

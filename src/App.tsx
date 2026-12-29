@@ -44,6 +44,7 @@ import {
 import { VaultGate } from "./components/VaultGate";
 import { RecordDetailPane } from "./components/RecordDetailPane";
 import { RecordFormModal } from "./components/RecordFormModal";
+import { ServiceLogo } from "./components/ServiceLogo";
 import { BackupView } from "./components/BackupView";
 import { SettingsView } from "./components/SettingsView";
 import { ConfirmDialog } from "./components/ConfirmDialog";
@@ -843,14 +844,20 @@ export function App() {
                                 setSelectedId(rec.id);
                               }}
                             >
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-2">
-                                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: meta.color }} />
-                                  <span className="truncate text-sm font-medium">{rec.name}</span>
-                                </div>
-                                <div className="mt-0.5 truncate pl-4 text-xs" style={{ color: "var(--text-muted)" }}>
-                                  {rec.provider || meta.label}
-                                  {rec.username ? ` · ${rec.username}` : ""}
+                              <div className="flex min-w-0 items-center gap-3">
+                                <ServiceLogo
+                                  provider={rec.provider}
+                                  url={rec.url}
+                                  name={rec.name}
+                                  fallbackColor={meta.color}
+                                  size="md"
+                                />
+                                <div className="min-w-0">
+                                  <div className="truncate text-sm font-medium">{rec.name}</div>
+                                  <div className="mt-0.5 truncate text-xs" style={{ color: "var(--text-muted)" }}>
+                                    {rec.provider || meta.label}
+                                    {rec.username ? ` · ${rec.username}` : ""}
+                                  </div>
                                 </div>
                               </div>
                               <span className="shrink-0 text-[11px]" style={{ color: "var(--text-muted)" }}>
@@ -1022,6 +1029,13 @@ export function App() {
                             }}
                             aria-label={`Select ${rec.name}`}
                           />
+                          <ServiceLogo
+                            provider={rec.provider}
+                            url={rec.url}
+                            name={rec.name}
+                            fallbackColor={meta.color}
+                            size="md"
+                          />
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-2">
                               <span className="truncate text-sm font-medium">{rec.name}</span>
@@ -1030,7 +1044,6 @@ export function App() {
                               )}
                             </div>
                             <div className="mt-0.5 flex items-center gap-1.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
-                              <span className="h-1.5 w-1.5 rounded-full" style={{ background: meta.color }} />
                               <span className="truncate">{rec.provider || meta.shortLabel}</span>
                               {rec.environment && <span>· {rec.environment}</span>}
                               {exp === "expired" && (

@@ -347,6 +347,7 @@ export const BUILTIN_PROVIDERS = [
   "Google Cloud",
   "MongoDB",
   "MySQL",
+  "Neon",
   "OpenAI",
   "PostgreSQL",
   "Redis",

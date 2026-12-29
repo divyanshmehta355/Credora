@@ -24,6 +24,7 @@ import {
   type RecordDetail,
 } from "../types";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { ServiceLogo } from "./ServiceLogo";
 
 interface RecordDetailPaneProps {
   record: RecordDetail;
@@ -161,7 +162,15 @@ export function RecordDetailPane({
     <div className="flex h-full flex-col overflow-y-auto p-6">
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
+        <div className="flex min-w-0 items-start gap-3.5">
+          <ServiceLogo
+            provider={record.provider}
+            url={record.url}
+            name={record.name}
+            fallbackColor={typeMeta.color}
+            size="lg"
+          />
+          <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span
               className="rounded-md px-2 py-0.5 text-[11px] font-medium"
@@ -203,6 +212,7 @@ export function RecordDetailPane({
               {record.provider}
             </p>
           )}
+          </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-1">

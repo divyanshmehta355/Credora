@@ -14,6 +14,7 @@ import {
   type RecordType,
   type UpsertRecordInput,
 } from "../types";
+import { ServiceLogo } from "./ServiceLogo";
 
 interface SecretRowState {
   id: string | null;
@@ -298,13 +299,22 @@ export function RecordFormModal({
               <label className="mb-1 block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
                 Provider / Service
               </label>
-              <input
-                className="input-base"
-                list="credora-providers"
-                value={provider}
-                onChange={(e) => setProvider(e.target.value)}
-                placeholder="AWS, GitHub, PostgreSQL..."
-              />
+              <div className="flex items-center gap-2">
+                <ServiceLogo
+                  provider={provider}
+                  url={url}
+                  name={name}
+                  fallbackColor={RECORD_TYPE_MAP[recordType].color}
+                  size="md"
+                />
+                <input
+                  className="input-base flex-1"
+                  list="credora-providers"
+                  value={provider}
+                  onChange={(e) => setProvider(e.target.value)}
+                  placeholder="Neon, AWS, GitHub..."
+                />
+              </div>
               <datalist id="credora-providers">
                 {allProviders.map((p) => (
                   <option key={p} value={p} />
